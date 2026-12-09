@@ -118,6 +118,9 @@ jobs:
           rm -rf app/src/main/assets/rhvoice_tts
           echo "Verified: No bundled model or TTS voice archives in assets (pure post-install user import pipeline)"
 
+      - name: Run RHVoice TTS integration tests
+        run: ./gradlew testDebugUnitTest --tests helium314.keyboard.tts.TtsIntegrationTest --stacktrace
+
       - name: Build Debug APK
         run: ./gradlew assembleDebug --stacktrace
 
