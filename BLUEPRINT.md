@@ -1761,3 +1761,11 @@ Vianboard is a fully customizable, privacy-conscious offline Android keyboard ap
   - The `:tts` process keeps only the `Application` instance references and Android base `Application` lifecycle; `VianboardTtsService` initializes its own RHVoice manager on service creation, while the native engine remains lazy until the first synthesis request. TTS storage/config, preferences, package-generation state, and diagnostics remain on the existing device-protected, file-backed cross-process paths.
   - Added assertions to `TtsIntegrationTest.app_identifiesTtsWorkerProcessNameSafely()` proving both worker names skip keyboard-stack initialization, the main process initializes normally, and an unknown/null process name fails open rather than disabling the keyboard.
   - Scope unchanged: no Autofill changes, no `:voice` behavior changes, no synthesis/native lifecycle changes, and no permission or package-import policy changes. Robolectric/CI and device validation are tracked separately; this phase is not considered device-verified until exercised on hardware.
+
+
+- **2026-12-10 — Phase 129 (Audio settings navigation grouping)**:
+  - Added an Audio landing page to the main Settings screen and moved the Voice Input and Text-to-Speech entries beneath it.
+  - The Audio page routes to the existing Voice Input and Text-to-Speech screens; their settings, model/package import flows, and engine lifecycles remain independent.
+  - Preserved the Android TTS engine settings entry point: `TtsSettingsActivity` continues to start directly at `SettingsDestination.TextToSpeech`, not at the Audio landing page.
+  - No changes to Whisper/RHVoice services, native code, process isolation, package storage, permissions, or Autofill.
+  - Build/CI and device navigation QA are tracked separately; source edits alone are not considered runtime verification.
