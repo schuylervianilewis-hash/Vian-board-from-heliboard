@@ -30,9 +30,7 @@ class CheckTtsDataActivity : Activity() {
                 .forEach { unavailable.add(it.systemVoiceName) }
         } else {
             unavailable.add("eng-USA")
-            TtsVoiceOption.entries
-                .filterNot { it in summary.installedVoiceOptions }
-                .forEach { unavailable.add(it.systemVoiceName) }
+            TtsVoiceOption.entries.forEach { unavailable.add(it.systemVoiceName) }
         }
 
         val result = Intent().apply {
@@ -50,7 +48,6 @@ class GetTtsSampleTextActivity : Activity() {
         super.onCreate(savedInstanceState)
 
         val language = intent?.getStringExtra("language")
-            ?: intent?.getStringExtra(TextToSpeech.Engine.EXTRA_LANGUAGE)
         val normalized = language?.trim()?.lowercase()
         val resultCode = when (normalized) {
             "eng", "en" -> {
