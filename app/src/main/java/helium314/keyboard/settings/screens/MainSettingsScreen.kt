@@ -29,8 +29,7 @@ fun MainSettingsScreen(
     onClickAppearance: () -> Unit,
     onClickWordEngine: () -> Unit,
     onClickSecurity: () -> Unit,
-    onClickVoiceInput: () -> Unit,
-    onClickTextToSpeech: () -> Unit,
+    onClickAudio: () -> Unit,
     onClickAdvanced: () -> Unit,
     onClickBack: () -> Unit,
 ) {
@@ -64,15 +63,9 @@ fun MainSettingsScreen(
                     icon = R.drawable.ic_settings_security
                 ) { NextScreenIcon() }
                 Preference(
-                    name = stringResource(R.string.voice_input),
-                    description = "Offline Whisper voice typing, model import & word improvement",
-                    onClick = onClickVoiceInput,
-                    icon = R.drawable.sym_keyboard_voice_rounded
-                ) { NextScreenIcon() }
-                Preference(
-                    name = stringResource(R.string.tts_title),
-                    description = stringResource(R.string.tts_summary),
-                    onClick = onClickTextToSpeech,
+                    name = stringResource(R.string.audio_settings),
+                    description = stringResource(R.string.audio_settings_summary),
+                    onClick = onClickAudio,
                     icon = R.drawable.ic_settings_tts
                 ) { NextScreenIcon() }
                 Preference(
@@ -92,7 +85,7 @@ private fun PreviewScreen() {
     initPreview(LocalContext.current)
     Theme(previewDark) {
         Surface {
-            MainSettingsScreen({}, {}, {}, {}, {}, {}, {})
+            MainSettingsScreen({}, {}, {}, {}, {}, {})
         }
     }
 }
