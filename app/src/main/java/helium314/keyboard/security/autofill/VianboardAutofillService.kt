@@ -6,6 +6,7 @@ import android.app.assist.AssistStructure
 import android.content.Intent
 import android.os.CancellationSignal
 import android.text.InputType
+import android.view.View
 import android.view.autofill.AutofillId
 import android.service.autofill.AutofillService
 import android.widget.RemoteViews
@@ -141,7 +142,7 @@ class VianboardAutofillService : AutofillService() {
         fun visit(node: AssistStructure.ViewNode, inheritedDomain: String?) {
             val nodeDomain = node.webDomain?.takeIf { it.isNotBlank() } ?: inheritedDomain
             val id = node.autofillId
-            if (id != null) {
+            if (id != null && node.autofillType == View.AUTOFILL_TYPE_TEXT) {
                 val hints = node.autofillHints.orEmpty().map { it.lowercase(Locale.ROOT) }
                 val inputType = node.inputType
                 val resourceName = node.idEntry.orEmpty().lowercase(Locale.ROOT)
@@ -159,7 +160,11 @@ class VianboardAutofillService : AutofillService() {
                     val candidate = id to nodeDomain
                     passwordCandidates.add(candidate)
                     if (isCurrentPassword) currentPasswordCandidates.add(candidate)
-                } else if (hints.any { it == "username" || it == "emailaddress" || it == "email" || it == "login" }) {
+                } else if (
+                    hints.any { it == "username" || it == "emailaddress" || it == "email" || it == "login" } ||
+                    (isTextInputType(inputType) &&
+                        (resourceName.contains("username") || resourceName.contains("email") || resourceName.contains("login")))
+                ) {
                     if (explicitUsername == null) explicitUsername = id to nodeDomain
                 } else if (isTextInputType(inputType)) {
                     fallbackTextIds.add(id to nodeDomain)
@@ -171,8 +176,12 @@ class VianboardAutofillService : AutofillService() {
 
         // Prefer an explicit current-password hint. If several password fields are ambiguous,
         // do not guess which one is the login field.
-        val selectedPassword = currentPasswordCandidates.firstOrNull() ?: passwordCandidates.singleOrNull()
-        val selectedUsername = explicitUsername ?: if (selectedPassword != null) fallbackTextIds.firstOrNull() else null
+        val selectedPassword = when {
+            currentPasswordCandidates.size == 1 -> currentPasswordCandidates.single()
+            currentPasswordCandidates.isNotEmpty() -> null
+            else -> passwordCandidates.singleOrNull()
+        }
+        val selectedUsername = explicitUsername ?: if (selectedPassword != null) fallbackTextIds.singleOrNull() else null
         val usernameId = selectedUsername?.first
         val passwordId = selectedPassword?.first
         val usernameDomain = selectedUsername?.second
