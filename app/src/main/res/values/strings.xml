@@ -1362,6 +1362,9 @@ New dictionary:
 
     <string name="prompt_list">Prompt List</string>
     <string name="voice_input">Voice Input</string>
+    <string name="audio_settings">Audio</string>
+    <string name="audio_settings_summary">Voice input and speech output settings</string>
+    <string name="audio_voice_input_summary">Offline Whisper speech recognition and voice typing settings</string>
     <string name="security_vault">Security Vault</string>
 
     <string name="voice_input_enabled">Enable Voice Input</string>
