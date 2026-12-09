@@ -46,7 +46,7 @@ LOCAL_MODULE := rhvoice_core_static
 LOCAL_MODULE_TAGS := optional
 LOCAL_C_INCLUDES := $(RHVOICE_INCLUDES)
 LOCAL_SRC_FILES := $(patsubst $(LOCAL_PATH)/%, %, $(filter-out $(RHVOICE_CORE)/emoji_data.cpp $(RHVOICE_CORE)/unidata.cpp, $(wildcard $(RHVOICE_CORE)/*.cpp)))
-LOCAL_CPPFLAGS += $(RHVOICE_DEFINES) -std=c++11 -fexceptions -frtti -O2 -fPIC
+LOCAL_CPPFLAGS += $(RHVOICE_DEFINES) -std=c++14 -fexceptions -frtti -O2 -fPIC
 LOCAL_CFLAGS += $(RHVOICE_DEFINES) -fexceptions -O2 -fPIC
 LOCAL_EXPORT_C_INCLUDES := $(RHVOICE_INCLUDES)
 include $(BUILD_STATIC_LIBRARY)
@@ -57,7 +57,7 @@ LOCAL_MODULE := RHVoice_jni
 LOCAL_MODULE_TAGS := optional
 LOCAL_C_INCLUDES := $(RHVOICE_INCLUDES)
 LOCAL_SRC_FILES := jni_rhvoice.cpp upstream/src/lib/lib.cpp
-LOCAL_CPPFLAGS += $(RHVOICE_DEFINES) -std=c++11 -fexceptions -frtti -O2 -fPIC
+LOCAL_CPPFLAGS += $(RHVOICE_DEFINES) -std=c++14 -fexceptions -frtti -O2 -fPIC
 LOCAL_WHOLE_STATIC_LIBRARIES := rhvoice_core_static rhvoice_hts_static
 LOCAL_LDLIBS += -llog -lm
 LOCAL_LDFLAGS += -Wl,--build-id=none
