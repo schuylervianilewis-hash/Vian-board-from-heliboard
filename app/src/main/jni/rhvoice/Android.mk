@@ -5,7 +5,7 @@ RHVOICE_ROOT := $(LOCAL_PATH)/upstream
 RHVOICE_SRC := $(RHVOICE_ROOT)/src
 RHVOICE_CORE := $(RHVOICE_SRC)/core
 RHVOICE_HTS := $(RHVOICE_SRC)/hts_engine
-RHVOICE_BOOST := $(LOCAL_PATH)/external/boost/include
+RHVOICE_BOOST := $(if $(RHVOICE_BOOST_INCLUDE_DIR),$(RHVOICE_BOOST_INCLUDE_DIR),$(LOCAL_PATH)/external/boost/include)
 
 RHVOICE_INCLUDES := \
     $(RHVOICE_SRC)/include \
