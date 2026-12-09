@@ -32,6 +32,7 @@ class VianboardAutofillService:AutofillService() {
                 val response=FillResponse.Builder()
                 val requestToken=java.util.UUID.randomUUID().toString()
                 var added=0
+                var addedAuthenticated=false
                 try {
                     for(row in rows) {
                         if(cancellationSignal.isCanceled) break
@@ -59,7 +60,11 @@ class VianboardAutofillService:AutofillService() {
                                 listOfNotNull(row.title,row.username?.takeIf{it.isNotBlank()}).joinToString(" · ")
                             )).setAuthentication(pi.intentSender).build()
                         }
-                        if(dataset!=null){response.addDataset(dataset);added++}
+                        if(dataset!=null){
+                            response.addDataset(dataset)
+                            added++
+                            if(authorized) addedAuthenticated=true
+                        }
                         if(added>=20) break
                     }
                 } finally {
@@ -67,7 +72,9 @@ class VianboardAutofillService:AutofillService() {
                     rows.forEach{it.passwordEncrypted?.fill(0)}
                 }
                 if(cancellationSignal.isCanceled||added==0) callback.onSuccess(null)
-                else callback.onSuccess(response.build())
+                else if(addedAuthenticated && !AutofillAuthorizationManager.isAuthorized(VaultSessionManager.getLockoutGeneration(this))) {
+                    callback.onSuccess(null)
+                } else callback.onSuccess(response.build())
             } catch(t:Throwable) {
                 LogCatcher.w(TAG, "Autofill request failed (" + t.javaClass.simpleName + ")")
                 callback.onFailure("Vianboard Autofill could not prepare suggestions")
