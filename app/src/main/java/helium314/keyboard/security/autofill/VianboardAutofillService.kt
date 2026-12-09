@@ -83,6 +83,11 @@ class VianboardAutofillService : AutofillService() {
                             count++
                         }
                     }
+                    if (cancellationSignal.isCanceled || !AutofillAuthorization.isValid(this)) {
+                        if (cancellationSignal.isCanceled) AutofillAuthorization.invalidate()
+                        callback.onSuccess(null)
+                        return@execute
+                    }
                     callback.onSuccess(if (count > 0) builder.build() else null)
                     return@execute
                 }

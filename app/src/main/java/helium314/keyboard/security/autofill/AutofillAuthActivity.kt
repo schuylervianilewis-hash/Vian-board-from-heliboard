@@ -155,7 +155,7 @@ class AutofillAuthActivity : Activity() {
                     }
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
                         super.onAuthenticationError(errorCode, errString)
-                        if (errorCode == 13) startBackupMethod()
+                        if (errorCode == FrameworkBiometricPrompt.BIOMETRIC_ERROR_NEGATIVE_BUTTON) startBackupMethod()
                         else statusView.text = getString(R.string.vault_autofill_auth_retry)
                     }
                     override fun onAuthenticationFailed() {
