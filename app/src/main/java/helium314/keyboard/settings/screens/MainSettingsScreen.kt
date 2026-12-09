@@ -30,6 +30,7 @@ fun MainSettingsScreen(
     onClickWordEngine: () -> Unit,
     onClickSecurity: () -> Unit,
     onClickVoiceInput: () -> Unit,
+    onClickTextToSpeech: () -> Unit,
     onClickAdvanced: () -> Unit,
     onClickBack: () -> Unit,
 ) {
@@ -69,6 +70,12 @@ fun MainSettingsScreen(
                     icon = R.drawable.sym_keyboard_voice_rounded
                 ) { NextScreenIcon() }
                 Preference(
+                    name = stringResource(R.string.tts_title),
+                    description = stringResource(R.string.tts_summary),
+                    onClick = onClickTextToSpeech,
+                    icon = R.drawable.ic_settings_tts
+                ) { NextScreenIcon() }
+                Preference(
                     name = stringResource(R.string.settings_screen_advanced),
                     description = "Backup & restore, about",
                     onClick = onClickAdvanced,
@@ -85,7 +92,7 @@ private fun PreviewScreen() {
     initPreview(LocalContext.current)
     Theme(previewDark) {
         Surface {
-            MainSettingsScreen({}, {}, {}, {}, {}, {})
+            MainSettingsScreen({}, {}, {}, {}, {}, {}, {})
         }
     }
 }
