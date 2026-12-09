@@ -452,3 +452,27 @@
   - Automated verification is pending the GitHub Actions run for the new commit. No physical-device speech, memory, or process inspection has been performed.
 - **Deviation / follow-up**:
   - None. Keep the PR draft and unmerged. On-device QA must confirm the service starts, reads imported packages/preferences, speaks on demand, stops/unloads, and does not start the IME stack in `:tts`.
+
+
+### Receipt 008-16
+- **Timestamp**: 2026-12-10
+- **Requested**:
+  - Group Voice Input and Text-to-Speech beneath a new Audio item on the main Settings page, with Audio and both child screens remaining separate pages.
+- **Exact files touched**:
+  - `app/src/main/java/helium314/keyboard/settings/screens/AudioSettingsScreen.kt` (new)
+  - `app/src/main/java/helium314/keyboard/settings/screens/MainSettingsScreen.kt`
+  - `app/src/main/java/helium314/keyboard/settings/SettingsNavHost.kt`
+  - `app/src/main/res/values/strings.xml`
+  - `BLUEPRINT.md`
+  - `receipts/RECEIPTS_008.md`
+- **What was changed**:
+  1. Added an Audio landing screen with separate Voice Input and Text-to-Speech navigation rows.
+  2. Replaced the two top-level main Settings rows with one Audio row.
+  3. Added the Audio navigation destination while retaining the existing Voice Input and Text-to-Speech destinations.
+  4. Left Android's `TtsSettingsActivity` routing untouched; its `screen` extra still targets Text-to-Speech directly.
+  5. Did not modify either feature screen, Whisper/RHVoice engines, workers, manifests, permissions, or Autofill.
+- **Verification status**:
+  - Source edits were checked for exact route/callback anchors before writing.
+  - Pending branch read-back, GitHub Actions build/test, and on-device navigation checks. No runtime verification is claimed by this receipt.
+- **Deviation / follow-up**:
+  - None. Keep PR #1 draft and unmerged. On device, verify Main Settings → Audio → Voice Input and Main Settings → Audio → Text-to-Speech, back navigation, and Android System TTS Settings opening directly on Text-to-Speech.
