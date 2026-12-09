@@ -18,10 +18,10 @@ RHVOICE_DEFINES := \
     -DANDROID \
     -DENABLE_PKG=0 \
     -DENABLE_SONIC=0 \
-    -DPACKAGE=\\\"RHVoice\\\" \
-    -DVERSION=\\\"1.19.6\\\" \
-    -DDATA_PATH=\\\"\\\" \
-    -DCONFIG_PATH=\\\"\\\" \
+    -DPACKAGE=\"RHVoice\" \
+    -DVERSION=\"1.19.6\" \
+    -DDATA_PATH=\"\" \
+    -DCONFIG_PATH=\"\" \
     -DHTS_EMBEDDED \
     -DMAX_VOLUME=MAX_MAX_VOLUME \
     -DDEFAULT_PUNCTUATION_MODE=RHVoice_punctuation_some \
