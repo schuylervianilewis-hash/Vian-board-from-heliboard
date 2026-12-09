@@ -12,11 +12,11 @@ import kotlin.concurrent.withLock
  * The application uses device-protected storage for direct-boot availability.
  */
 object TtsPaths {
-    private const val ROOT_NAME = "rhvoice"
+    private const val ROOT_NAME = "rhvoice_tts"
     private val packageJvmLock = ReentrantLock()
     private val settingsJvmLock = ReentrantLock()
 
-    fun rootDir(context: Context): File = File(context.filesDir, ROOT_NAME).apply {
+    fun rootDir(context: Context): File = File(context.createDeviceProtectedStorageContext().filesDir, ROOT_NAME).apply {
         if (!exists() && !mkdirs()) {
             throw IllegalStateException("Unable to create RHVoice storage directory")
         }
