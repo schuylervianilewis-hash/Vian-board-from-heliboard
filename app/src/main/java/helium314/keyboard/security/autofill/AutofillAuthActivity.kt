@@ -10,7 +10,7 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Bundle
-import android.service.autofill.AutofillService
+import android.view.autofill.AutofillManager
 import android.view.View
 import android.view.autofill.AutofillId
 import android.view.WindowManager
@@ -316,7 +316,7 @@ class AutofillAuthActivity : Activity() {
                     return@runOnUiThread
                 }
                 val result = Intent().putExtra(
-                    AutofillService.EXTRA_AUTHENTICATION_RESULT,
+                    AutofillManager.EXTRA_AUTHENTICATION_RESULT,
                     resultDataset
                 )
                 resultDelivered = true
