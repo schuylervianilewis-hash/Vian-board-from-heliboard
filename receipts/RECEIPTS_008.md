@@ -8,6 +8,7 @@
   - `app/proguard-rules.pro`
   - `app/src/main/res/raw/keep.xml`
   - `app/src/main/res/values/strings.xml`
+  - `.github/workflows/build-apk.yml` (extend the existing focused unit-test step to execute the new Autofill and lockout tests)
   - `BLUEPRINT.md`
   - `receipts/RECEIPTS_008.md` (new; `RECEIPTS_007.md` closed at 456 lines under the 500-line cap)
 - **What was actually done**:
@@ -515,7 +516,7 @@
   8. Added focused tests for package/domain matching, authorization-generation invalidation, Autofill process isolation, and lockout state consistency.
 - **Verification status**:
   - Repository source and current branch were inspected before editing.
-  - Code and focused tests have been prepared as one scoped branch change; final branch read-back and GitHub Actions build/test are pending.
+  - Code and focused tests have been committed and read back from the branch. The existing APK workflow was extended to execute the new focused tests as well as the existing TTS integration test; the resulting GitHub Actions run is pending.
   - No local Gradle build, emulator run, or physical-device Autofill test has been performed in this environment. Do not treat this receipt as runtime verification.
 - **Deviation / follow-up**:
   - The cross-process lockout metadata change was added because a dedicated `:autofill` process would otherwise have a separate stale in-memory brute-force counter. A monotonic lockout generation is included so an active 30-second Autofill grant is invalidated when a new lockout begins or is explicitly reset.
