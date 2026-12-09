@@ -44,9 +44,10 @@ class App : Application() {
                 val packageInfo = packageManager.getPackageInfo(packageName, 0)
                 @Suppress("DEPRECATION")
                 Log.i(
-                    "startup", "Starting ${applicationInfo.processName} version ${packageInfo.versionName} (${
-                        packageInfo.versionCode
-                    }) on Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
+                    "startup",
+                    "Starting " + applicationInfo.processName + " version " + packageInfo.versionName +
+                        " (" + packageInfo.versionCode + ") on Android " + Build.VERSION.RELEASE +
+                        " (SDK " + Build.VERSION.SDK_INT + ")"
                 )
             }.onFailure {
                 Log.w("startup", "Failed to log package startup info", it)
@@ -100,6 +101,19 @@ class App : Application() {
             if (processName.isNullOrBlank()) return false
             if (!packageName.isNullOrBlank() && processName == "$packageName:voice") return true
             return processName.endsWith(":voice")
+        }
+
+        // Detection helper only. The :tts startup lifecycle remains unchanged in this RHVoice repair.
+        @JvmStatic
+        fun isTtsWorkerProcess(context: android.content.Context): Boolean {
+            return isTtsWorkerProcessName(currentProcessName(context), context.packageName)
+        }
+
+        @JvmStatic
+        internal fun isTtsWorkerProcessName(processName: String?, packageName: String? = null): Boolean {
+            if (processName.isNullOrBlank()) return false
+            if (!packageName.isNullOrBlank() && processName == "$packageName:tts") return true
+            return processName.endsWith(":tts")
         }
     }
 }
