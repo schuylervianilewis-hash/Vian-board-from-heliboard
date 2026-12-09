@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -33,97 +35,68 @@ jobs:
           if [ ! -f "$SDKMANAGER" ]; then
             SDKMANAGER=$(which sdkmanager 2>/dev/null || true)
           fi
-          yes | $SDKMANAGER --licenses || true
-          $SDKMANAGER "platforms;android-36" "platforms;android-36.1" "build-tools;36.0.0" "platform-tools" "ndk;25.2.9519653" "cmake;3.22.1"
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platforms;android-36" "platforms;android-36.1" "build-tools;36.0.0" "platform-tools" "ndk;25.2.9519653" "cmake;3.22.1"
 
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew
 
-      - name: Build Native Libraries (ndk-build for LatinIME & Whisper)
+      - name: Build Native Libraries (LatinIME, Whisper & RHVoice)
         run: |
-          # Explicitly target NDK 25.2.9519653 installed in previous step
+          set -euo pipefail
           NDK_DIR="$ANDROID_HOME/ndk/25.2.9519653"
-          if [ ! -d "$NDK_DIR" ]; then
-            NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$(find $ANDROID_HOME/ndk -maxdepth 1 -mindepth 1 2>/dev/null | grep '25\.' | sort -V | tail -n 1)}}"
+          if [ ! -x "$NDK_DIR/ndk-build" ]; then
+            NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$(find "$ANDROID_HOME/ndk" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | grep '25\.' | sort -V | tail -n 1)}}"
           fi
-          if [ ! -d "$NDK_DIR" ]; then
-            NDK_DIR="$(find $ANDROID_HOME/ndk -maxdepth 1 -mindepth 1 2>/dev/null | sort -V | tail -n 1)"
+          if [ ! -x "$NDK_DIR/ndk-build" ]; then
+            echo "::error::Android NDK with ndk-build was not found"
+            exit 1
           fi
-          if [ -n "$NDK_DIR" ] && [ -f "$NDK_DIR/ndk-build" ]; then
-            echo "Compiling native libraries using NDK at $NDK_DIR for ARMv7 and ARMv8..."
-            $NDK_DIR/ndk-build -C app/src/main/jni NDK_APPLICATION_MK=Application.mk NDK_LIBS_OUT=$GITHUB_WORKSPACE/app/src/main/jniLibs APP_ABI="armeabi-v7a arm64-v8a" -j$(nproc) || echo "LatinIME JNI build skipped or non-fatal; continuing to Whisper and Gradle build"
-          elif command -v ndk-build &> /dev/null; then
-            echo "Compiling native libraries using ndk-build in PATH..."
-            ndk-build -C app/src/main/jni NDK_APPLICATION_MK=Application.mk NDK_LIBS_OUT=$GITHUB_WORKSPACE/app/src/main/jniLibs APP_ABI="armeabi-v7a arm64-v8a" -j$(nproc) || echo "LatinIME JNI build skipped or non-fatal; continuing to Whisper and Gradle build"
-          else
-            echo "NDK not present in environment; skipping native pre-build"
-          fi
+
+          echo "Building all native libraries with $NDK_DIR"
+          "$NDK_DIR/ndk-build" -C app/src/main/jni \
+            NDK_APPLICATION_MK=Application.mk \
+            NDK_LIBS_OUT="$GITHUB_WORKSPACE/app/src/main/jniLibs" \
+            APP_ABI="armeabi-v7a arm64-v8a" \
+            -j"$(nproc)"
+
+          for ABI in armeabi-v7a arm64-v8a; do
+            RHVOICE_SO="$GITHUB_WORKSPACE/app/src/main/jniLibs/$ABI/libRHVoice_jni.so"
+            test -s "$RHVOICE_SO" || { echo "::error::Missing RHVoice library for $ABI"; exit 1; }
+            echo "Verified RHVoice library for $ABI:"
+            file "$RHVOICE_SO"
+          done
 
       - name: Build and Verify Native Whisper Library (arm64-v8a & armeabi-v7a)
         run: |
+          set -euo pipefail
           NDK_DIR="$ANDROID_HOME/ndk/25.2.9519653"
-          if [ ! -d "$NDK_DIR" ]; then
-            NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$(find $ANDROID_HOME/ndk -maxdepth 1 -mindepth 1 2>/dev/null | grep '25\.' | sort -V | tail -n 1)}}"
-          fi
-          if [ ! -d "$NDK_DIR" ]; then
-            NDK_DIR="$(find $ANDROID_HOME/ndk -maxdepth 1 -mindepth 1 2>/dev/null | sort -V | tail -n 1)"
-          fi
           for ABI in armeabi-v7a arm64-v8a; do
             TARGET_SO="$GITHUB_WORKSPACE/app/src/main/jniLibs/$ABI/libwhisper.so"
-            if [ ! -f "$TARGET_SO" ] && [ -n "$NDK_DIR" ] && [ -f "$NDK_DIR/build/cmake/android.toolchain.cmake" ]; then
+            if [ ! -s "$TARGET_SO" ]; then
               echo "Building libwhisper.so via CMake for $ABI..."
-              mkdir -p app/src/main/jniLibs/$ABI
-              cmake -B /tmp/build-whisper-$ABI \
+              mkdir -p "app/src/main/jniLibs/$ABI"
+              cmake -B "/tmp/build-whisper-$ABI" \
                 -S app/src/main/jni/whisper \
-                -DCMAKE_TOOLCHAIN_FILE=$NDK_DIR/build/cmake/android.toolchain.cmake \
-                -DANDROID_ABI=$ABI \
+                -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
+                -DANDROID_ABI="$ABI" \
                 -DANDROID_PLATFORM=android-24 \
                 -DCMAKE_BUILD_TYPE=Release
-              cmake --build /tmp/build-whisper-$ABI --config Release -- -j$(nproc)
-              if [ -f "/tmp/build-whisper-$ABI/libwhisper.so" ]; then
-                cp /tmp/build-whisper-$ABI/libwhisper.so "$TARGET_SO"
-                echo "Built and copied libwhisper.so for $ABI via CMake"
-              fi
+              cmake --build "/tmp/build-whisper-$ABI" --config Release -- -j"$(nproc)"
+              test -s "/tmp/build-whisper-$ABI/libwhisper.so"
+              cp "/tmp/build-whisper-$ABI/libwhisper.so" "$TARGET_SO"
             fi
+            test -s "$TARGET_SO"
           done
 
-          echo "Verifying compiled native libraries in jniLibs:"
-          find app/src/main/jniLibs -name "*.so" || echo "No .so found"
-
-      - name: Build and Verify Native RHVoice TTS Library (arm64-v8a & armeabi-v7a)
+      - name: Verify Native RHVoice TTS Library (arm64-v8a & armeabi-v7a)
         run: |
-          NDK_DIR="$ANDROID_HOME/ndk/25.2.9519653"
-          CMAKE_BIN="$ANDROID_HOME/cmake/3.22.1/bin/cmake"
-          NINJA_BIN="$ANDROID_HOME/cmake/3.22.1/bin/ninja"
-          if [ ! -d "$NDK_DIR" ]; then
-            NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$(find $ANDROID_HOME/ndk -maxdepth 1 -mindepth 1 2>/dev/null | grep '25\.' | sort -V | tail -n 1)}}"
-          fi
-          if [ ! -x "$CMAKE_BIN" ]; then
-            CMAKE_BIN="$(command -v cmake)"
-          fi
-          STRIP_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          set -euo pipefail
           for ABI in armeabi-v7a arm64-v8a; do
-            TARGET_SO="$GITHUB_WORKSPACE/app/src/main/jniLibs/$ABI/libRHVoice_jni.so"
-            mkdir -p "$GITHUB_WORKSPACE/app/src/main/jniLibs/$ABI"
-            CMAKE_GEN_ARGS=""
-            if [ -x "$NINJA_BIN" ]; then
-              CMAKE_GEN_ARGS="-G Ninja -DCMAKE_MAKE_PROGRAM=$NINJA_BIN"
-            fi
-            $CMAKE_BIN -B /tmp/build-rhvoice-$ABI \
-              -S app/src/main/jni/rhvoice \
-              $CMAKE_GEN_ARGS \
-              -DCMAKE_TOOLCHAIN_FILE=$NDK_DIR/build/cmake/android.toolchain.cmake \
-              -DANDROID_ABI=$ABI \
-              -DANDROID_PLATFORM=android-24 \
-              -DANDROID_STL=c++_static \
-              -DCMAKE_BUILD_TYPE=Release
-            $CMAKE_BIN --build /tmp/build-rhvoice-$ABI --config Release -- -j$(nproc)
-            if [ -x "$STRIP_BIN" ]; then
-              "$STRIP_BIN" --strip-unneeded /tmp/build-rhvoice-$ABI/libRHVoice_jni.so
-            fi
-            cp /tmp/build-rhvoice-$ABI/libRHVoice_jni.so "$TARGET_SO"
+            TARGET_SO="app/src/main/jniLibs/$ABI/libRHVoice_jni.so"
             test -s "$TARGET_SO"
-            echo "Built and verified libRHVoice_jni.so for $ABI"
+            echo "RHVoice output present for $ABI"
+            file "$TARGET_SO"
           done
 
       - name: Clean Asset Space (Lean APK - User imports models post-install)
