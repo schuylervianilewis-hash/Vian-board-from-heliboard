@@ -476,3 +476,47 @@
   - Pending branch read-back, GitHub Actions build/test, and on-device navigation checks. No runtime verification is claimed by this receipt.
 - **Deviation / follow-up**:
   - None. Keep PR #1 draft and unmerged. On device, verify Main Settings → Audio → Voice Input and Main Settings → Audio → Text-to-Speech, back navigation, and Android System TTS Settings opening directly on Text-to-Speech.
+
+
+### Receipt 008-17
+- **Timestamp**: 2026-12-10
+- **Requested**:
+  - Implement the agreed native Android Autofill integration using the existing Security Vault, strict app/domain matching, configured authentication, and a 30-second authorization window. Keep the change limited to required files.
+- **Exact files touched**:
+  - `app/src/main/AndroidManifest.xml`
+  - `app/src/main/java/helium314/keyboard/latin/App.kt`
+  - `app/src/main/java/helium314/keyboard/security/VaultSessionManager.kt`
+  - `app/src/main/java/helium314/keyboard/security/VaultLockoutStore.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillAuthActivity.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillAuthorizationManager.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillDatasetFactory.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillMatchPolicy.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillPatternView.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillStructureParser.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillVaultReader.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/autofill/VianboardAutofillService.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/vault/crypto/VaultCryptoManager.kt`
+  - `app/src/main/res/values/strings.xml`
+  - `app/src/main/res/xml/autofill_service.xml` (new)
+  - `app/src/test/java/helium314/keyboard/VaultLockoutTest.kt`
+  - `app/src/test/java/helium314/keyboard/latin/AutofillProcessIsolationTest.kt` (new)
+  - `app/src/test/java/helium314/keyboard/security/autofill/AutofillAuthorizationManagerTest.kt` (new)
+  - `app/src/test/java/helium314/keyboard/security/autofill/AutofillMatchPolicyTest.kt` (new)
+  - `BLUEPRINT.md`
+  - `receipts/RECEIPTS_008.md`
+- **What was changed**:
+  1. Registered the native Autofill provider and authentication activity in a dedicated `:autofill` process, excluded from keyboard-stack initialization.
+  2. Added read-only access to existing vault rows and strict package/domain matching; ambiguous structures and cross-origin forms fail closed. New-password and confirmation fields are not selected as login-password targets.
+  3. Added username/password dataset construction with per-dataset authentication. Account labels show only title and username; passwords are decrypted only after successful authentication. Pattern entry preserves the existing default stealth rendering.
+  4. Added a 30-second process-local Autofill authorization that does not modify the normal Security Vault session. The grant is tied to a cross-process lockout generation; a new lockout or an explicit lockout reset invalidates it, and process death/cancellation/expiry clears it.
+  5. Added a no-key-generation decryption path so missing Android Keystore material cannot be silently replaced by a new empty key during Autofill.
+  6. Moved the existing brute-force attempt/lockout state to a private cross-process lock-protected metadata file, with migration/mirroring of existing preference values. This prevents the isolated Autofill process and main process from maintaining stale independent lockout counters. The file contains only counters/deadlines/generation, not credentials.
+  7. Kept save/update prompts, TOTP, AccessibilityService, and continuous scanning out of scope. API 24–25 continue to use manual vault access.
+  8. Added focused tests for package/domain matching, authorization-generation invalidation, Autofill process isolation, and lockout state consistency.
+- **Verification status**:
+  - Repository source and current branch were inspected before editing.
+  - Code and focused tests have been prepared as one scoped branch change; final branch read-back and GitHub Actions build/test are pending.
+  - No local Gradle build, emulator run, or physical-device Autofill test has been performed in this environment. Do not treat this receipt as runtime verification.
+- **Deviation / follow-up**:
+  - The cross-process lockout metadata change was added because a dedicated `:autofill` process would otherwise have a separate stale in-memory brute-force counter. A monotonic lockout generation is included so an active 30-second Autofill grant is invalidated when a new lockout begins or is explicitly reset.
+  - Keep PR #1 draft and unmerged. On-device QA must verify enabling Vianboard under Android Settings → Passwords & accounts (Autofill service), app and website matches, primary and backup authentication methods, 30-second expiry, lockout invalidation, cancellation, process death, and API 24–25 manual fallback.

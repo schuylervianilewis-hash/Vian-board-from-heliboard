@@ -62,8 +62,8 @@ object VaultSessionManager {
     const val PRIVACY_SESSION_DURATION_MS = DEFAULT_PRIVACY_SESSION_DURATION_MS
     const val SECURITY_SESSION_DURATION_MS = DEFAULT_SECURITY_SESSION_DURATION_MS
 
-    private const val PREF_FAILED_ATTEMPTS = "pref_vault_failed_attempts"
-    private const val PREF_LOCKOUT_UNTIL_MS = "pref_vault_lockout_until_ms"
+    internal const val PREF_FAILED_ATTEMPTS = "pref_vault_failed_attempts"
+    internal const val PREF_LOCKOUT_UNTIL_MS = "pref_vault_lockout_until_ms"
 
     const val MAX_FAILED_ATTEMPTS = 5
     const val LOCKOUT_DURATION_MS = 30_000L // 30 seconds
@@ -77,79 +77,20 @@ object VaultSessionManager {
     @Volatile
     private var settingsSessionExpiryMs: Long = 0L
 
-    private val lockoutLock = Any()
-    private var cachedFailedAttempts: Int = -1
-    private var cachedLockoutUntilMs: Long = -1L
-
-    private fun ensureLockoutLoadedLocked(context: Context) {
-        if (cachedFailedAttempts < 0 || cachedLockoutUntilMs < 0L) {
-            val sp = context.prefs()
-            cachedFailedAttempts = sp.getInt(PREF_FAILED_ATTEMPTS, 0).coerceAtLeast(0)
-            cachedLockoutUntilMs = sp.getLong(PREF_LOCKOUT_UNTIL_MS, 0L).coerceAtLeast(0L)
-        }
-    }
-
-    private fun normalizeLockoutStateLocked(context: Context, nowMs: Long = System.currentTimeMillis()) {
-        ensureLockoutLoadedLocked(context)
-        if (cachedLockoutUntilMs > 0L) {
-            if (nowMs >= cachedLockoutUntilMs) {
-                // Cooldown expired: clear lockout and grant a fresh batch of attempts
-                cachedLockoutUntilMs = 0L
-                cachedFailedAttempts = 0
-                context.prefs().edit {
-                    remove(PREF_LOCKOUT_UNTIL_MS)
-                    remove(PREF_FAILED_ATTEMPTS)
-                }
-            } else if (cachedLockoutUntilMs - nowMs > LOCKOUT_DURATION_MS) {
-                // Clamp against backwards system clock adjustments
-                cachedLockoutUntilMs = nowMs + LOCKOUT_DURATION_MS
-                context.prefs().edit {
-                    putLong(PREF_LOCKOUT_UNTIL_MS, cachedLockoutUntilMs)
-                }
-            }
-        }
-    }
-
-    fun getLockoutRemainingMs(context: Context): Long = synchronized(lockoutLock) {
-        val now = System.currentTimeMillis()
-        normalizeLockoutStateLocked(context, now)
-        if (cachedLockoutUntilMs <= 0L) return 0L
-        return (cachedLockoutUntilMs - now).coerceIn(0L, LOCKOUT_DURATION_MS)
-    }
+    fun getLockoutRemainingMs(context: Context): Long = VaultLockoutStore.remainingMs(context)
 
     fun isLockedOut(context: Context): Boolean = getLockoutRemainingMs(context) > 0L
 
-    fun getFailedAttemptCount(context: Context): Int = synchronized(lockoutLock) {
-        normalizeLockoutStateLocked(context)
-        return cachedFailedAttempts
+    fun getFailedAttemptCount(context: Context): Int = VaultLockoutStore.failedAttempts(context)
+
+    fun getLockoutGeneration(context: Context): Long = VaultLockoutStore.lockoutGeneration(context)
+
+    fun resetLockout(context: Context? = null) {
+        if (context != null) VaultLockoutStore.reset(context)
     }
 
-    fun resetLockout(context: Context? = null) = synchronized(lockoutLock) {
-        cachedFailedAttempts = 0
-        cachedLockoutUntilMs = 0L
-        context?.prefs()?.edit {
-            remove(PREF_FAILED_ATTEMPTS)
-            remove(PREF_LOCKOUT_UNTIL_MS)
-        }
-    }
-
-    private fun recordFailedAttemptLocked(context: Context): Boolean = synchronized(lockoutLock) {
-        val now = System.currentTimeMillis()
-        normalizeLockoutStateLocked(context, now)
-        cachedFailedAttempts += 1
-        var triggeredLockout = false
-        if (cachedFailedAttempts >= MAX_FAILED_ATTEMPTS) {
-            cachedLockoutUntilMs = now + LOCKOUT_DURATION_MS
-            triggeredLockout = true
-        }
-        context.prefs().edit {
-            putInt(PREF_FAILED_ATTEMPTS, cachedFailedAttempts)
-            if (triggeredLockout) {
-                putLong(PREF_LOCKOUT_UNTIL_MS, cachedLockoutUntilMs)
-            }
-        }
-        return triggeredLockout
-    }
+    private fun recordFailedAttemptLocked(context: Context): Boolean =
+        VaultLockoutStore.recordFailure(context)
 
     /** Checks if a master pattern is currently configured */
     fun isPatternSet(context: Context): Boolean {

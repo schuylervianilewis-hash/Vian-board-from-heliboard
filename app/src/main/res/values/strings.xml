@@ -1518,6 +1518,18 @@ New dictionary:
     <string name="vault_toast_deleted">Deleted %1$d item(s)</string>
     <string name="vault_toast_save_failed">Failed to save entry</string>
 
+    <!-- Android Autofill provider -->
+    <string name="autofill_service_name">Vianboard Security Vault</string>
+    <string name="autofill_auth_title">Unlock Vianboard Autofill</string>
+    <string name="autofill_auth_subtitle">Authenticate to fill the selected account. Autofill authorization lasts 30 seconds.</string>
+    <string name="autofill_auth_cancel">Cancel</string>
+    <string name="autofill_auth_use_backup">Use your configured backup unlock method.</string>
+    <string name="autofill_auth_no_backup">No configured backup unlock method is available.</string>
+    <string name="autofill_auth_not_configured">Configure a Security Vault unlock method before using Autofill.</string>
+    <string name="autofill_auth_checking">Checking unlock pattern…</string>
+    <string name="autofill_auth_loading">Preparing selected credential…</string>
+    <string name="autofill_auth_failed">Credential could not be safely retrieved. Please try again.</string>
+
     <!-- Text-to-Speech (RHVoice Offline Engine) -->
     <string name="tts_engine_name">VianBoard RHVoice TTS</string>
     <string name="tts_title">Text-to-Speech</string>

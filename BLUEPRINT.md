@@ -1769,3 +1769,15 @@ Vianboard is a fully customizable, privacy-conscious offline Android keyboard ap
   - Preserved the Android TTS engine settings entry point: `TtsSettingsActivity` continues to start directly at `SettingsDestination.TextToSpeech`, not at the Audio landing page.
   - No changes to Whisper/RHVoice services, native code, process isolation, package storage, permissions, or Autofill.
   - Build/CI and device navigation QA are tracked separately; source edits alone are not considered runtime verification.
+
+
+- **2026-12-10 — Phase 130 (Android Autofill provider backed by Security Vault)**:
+  - Registered a native Android Autofill service for API 26+ and placed both the service and its authentication hand-off activity in a dedicated `:autofill` process. That process skips keyboard, Settings, subtype, and IME startup initialization; Log Keeper remains available for sanitized diagnostics.
+  - Autofill reads the existing Security Vault SQLite database through a read-only connection under `noBackupFilesDir`. It does not create a database, change the schema, write credential records, or load TOTP, notes, or attachments.
+  - App matching is exact, case-sensitive package-name matching. Website matching uses normalized hosts with a dot-boundary subdomain rule; ambiguous package-shaped bare bindings and known public/multi-tenant suffixes are rejected. Entry titles and field hints are never authorization evidence. Ambiguous multi-domain form structures fail closed. Explicit new-password/confirmation fields are not treated as login-password targets.
+  - Suggestions expose only the saved entry title and username. Selecting an account requires the configured Security Vault primary authentication method (with its configured backup method); the Autofill activity does not start or extend the normal Security Vault session. Pattern entry retains the existing default stealth rendering (no visible path or selected nodes).
+  - A process-local 30-second Autofill authorization begins only after successful authentication. It is bound to a cross-process lockout generation, so a new pattern lockout or an explicit lockout reset invalidates an already-issued Autofill grant. Expiry, explicit cancellation, or process death also clears the grant.
+  - The lockout counter, deadline, and generation live in a private cross-process file under `noBackupFilesDir`; legacy preference values are migrated/mirrored. The file contains no credentials. File-lock/read failures fail closed.
+  - Password decryption uses the existing Android Keystore key through a no-key-generation path; missing/corrupt keys withhold the credential. Password buffers are zeroized after dataset construction where possible.
+  - Phase one fills username/password login fields only. Save/update prompts, TOTP, AccessibilityService, and continuous background scanning remain out of scope. Android 7/API 24–25 retain manual Security Vault access because native Autofill is unavailable there.
+  - Unit/CI and on-device checks are tracked in receipt 008-17; source changes alone do not count as device verification.
