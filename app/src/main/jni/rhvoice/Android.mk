@@ -60,5 +60,5 @@ LOCAL_SRC_FILES := jni_rhvoice.cpp upstream/src/lib/lib.cpp
 LOCAL_CPPFLAGS += $(RHVOICE_DEFINES) -std=c++14 -fexceptions -frtti -O2 -fPIC
 LOCAL_WHOLE_STATIC_LIBRARIES := rhvoice_core_static rhvoice_hts_static
 LOCAL_LDLIBS += -llog -lm
-LOCAL_LDFLAGS += -Wl,--build-id=none
+LOCAL_LDFLAGS += -Wl,-z,max-page-size=16384 -Wl,--build-id=none
 include $(BUILD_SHARED_LIBRARY)
