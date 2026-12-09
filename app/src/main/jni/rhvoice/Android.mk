@@ -14,15 +14,16 @@ RHVOICE_INCLUDES := \
     $(RHVOICE_HTS) \
     $(RHVOICE_BOOST)
 
+# Keep the Gate 1 validated RHVoice configuration. In particular, do not
+# define HTS_EMBEDDED: the tested CLB output clipped with that macro enabled.
 RHVOICE_DEFINES := \
     -DANDROID \
     -DENABLE_PKG=0 \
     -DENABLE_SONIC=0 \
-    -DPACKAGE=\"RHVoice\" \
-    -DVERSION=\"1.19.6\" \
-    -DDATA_PATH=\"\" \
-    -DCONFIG_PATH=\"\" \
-    -DHTS_EMBEDDED \
+    -DPACKAGE=\\\"RHVoice\\\" \
+    -DVERSION=\\\"1.19.6\\\" \
+    -DDATA_PATH=\\\"\\\" \
+    -DCONFIG_PATH=\\\"\\\" \
     -DMAX_VOLUME=MAX_MAX_VOLUME \
     -DDEFAULT_PUNCTUATION_MODE=RHVoice_punctuation_some \
     -DMAX_RATE=3
