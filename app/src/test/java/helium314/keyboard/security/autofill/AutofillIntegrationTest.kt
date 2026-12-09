@@ -50,6 +50,7 @@ class AutofillIntegrationTest {
         assertTrue(AutofillMatchUtils.domainsCompatible("www.example.com", "example.com"))
         assertTrue(AutofillMatchUtils.domainsCompatible(null, "login.example.com"))
         assertFalse(AutofillMatchUtils.domainsCompatible("example.com", "login.example.net"))
+        assertFalse(AutofillMatchUtils.domainsCompatible("://malformed", null))
     }
 
     @Test

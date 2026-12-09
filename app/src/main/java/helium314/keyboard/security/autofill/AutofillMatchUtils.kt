@@ -15,9 +15,9 @@ internal object AutofillMatchUtils {
     }
 
     internal fun domainsCompatible(first: String?, second: String?): Boolean {
-        val firstHost = normalizeHost(first) ?: return true
-        val secondHost = normalizeHost(second) ?: return true
-        return firstHost == secondHost
+        val firstHost = if (first.isNullOrBlank()) null else normalizeHost(first) ?: return false
+        val secondHost = if (second.isNullOrBlank()) null else normalizeHost(second) ?: return false
+        return firstHost == null || secondHost == null || firstHost == secondHost
     }
 
     internal fun normalizeHost(value: String?): String? {
