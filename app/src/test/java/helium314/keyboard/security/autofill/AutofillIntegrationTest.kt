@@ -46,6 +46,13 @@ class AutofillIntegrationTest {
     }
 
     @Test
+    fun usernameAndPasswordFieldsMustBelongToTheSameWebsiteHost() {
+        assertTrue(AutofillMatchUtils.domainsCompatible("www.example.com", "example.com"))
+        assertTrue(AutofillMatchUtils.domainsCompatible(null, "login.example.com"))
+        assertFalse(AutofillMatchUtils.domainsCompatible("example.com", "login.example.net"))
+    }
+
+    @Test
     fun authorizationExpiresAtThirtySecondsAndCanBeInvalidated() {
         AutofillAuthorization.invalidate()
         AutofillAuthorization.grantAt(1_000L)

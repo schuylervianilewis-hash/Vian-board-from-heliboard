@@ -14,6 +14,12 @@ internal object AutofillMatchUtils {
         return requestedHost == storedHost || requestedHost.endsWith(".$storedHost")
     }
 
+    internal fun domainsCompatible(first: String?, second: String?): Boolean {
+        val firstHost = normalizeHost(first) ?: return true
+        val secondHost = normalizeHost(second) ?: return true
+        return firstHost == secondHost
+    }
+
     internal fun normalizeHost(value: String?): String? {
         val raw = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         return runCatching {

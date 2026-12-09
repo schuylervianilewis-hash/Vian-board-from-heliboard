@@ -132,14 +132,14 @@ class VianboardAutofillService : AutofillService() {
     private fun extractTarget(structure: AssistStructure): FillTarget? {
         val packageName = structure.activityComponent?.packageName?.takeIf { it.isNotBlank() } ?: return null
         val root = structure.getWindowNodeAt(0).rootViewNode
-        var webDomain: String? = null
-        var usernameId: AutofillId? = null
-        val passwordCandidates = ArrayList<AutofillId>()
-        val currentPasswordCandidates = ArrayList<AutofillId>()
-        val fallbackTextIds = ArrayList<AutofillId>()
+        val rootDomain = root.webDomain?.takeIf { it.isNotBlank() }
+        var explicitUsername: Pair<AutofillId, String?>? = null
+        val passwordCandidates = ArrayList<Pair<AutofillId, String?>>()
+        val currentPasswordCandidates = ArrayList<Pair<AutofillId, String?>>()
+        val fallbackTextIds = ArrayList<Pair<AutofillId, String?>>()
 
-        fun visit(node: AssistStructure.ViewNode) {
-            if (webDomain.isNullOrBlank()) webDomain = node.webDomain?.takeIf { it.isNotBlank() }
+        fun visit(node: AssistStructure.ViewNode, inheritedDomain: String?) {
+            val nodeDomain = node.webDomain?.takeIf { it.isNotBlank() } ?: inheritedDomain
             val id = node.autofillId
             if (id != null) {
                 val hints = node.autofillHints.orEmpty().map { it.lowercase(Locale.ROOT) }
@@ -156,22 +156,31 @@ class VianboardAutofillService : AutofillService() {
                 if (isNewPassword) {
                     // Never offer an existing credential into a new/confirmation password field.
                 } else if (isPassword) {
-                    passwordCandidates.add(id)
-                    if (isCurrentPassword) currentPasswordCandidates.add(id)
+                    val candidate = id to nodeDomain
+                    passwordCandidates.add(candidate)
+                    if (isCurrentPassword) currentPasswordCandidates.add(candidate)
                 } else if (hints.any { it == "username" || it == "emailaddress" || it == "email" || it == "login" }) {
-                    if (usernameId == null) usernameId = id
+                    if (explicitUsername == null) explicitUsername = id to nodeDomain
                 } else if (isTextInputType(inputType)) {
-                    fallbackTextIds.add(id)
+                    fallbackTextIds.add(id to nodeDomain)
                 }
             }
-            for (index in 0 until node.childCount) visit(node.getChildAt(index))
+            for (index in 0 until node.childCount) visit(node.getChildAt(index), nodeDomain)
         }
-        visit(root)
-        // If a form has several ambiguous password inputs, do not guess which one is the login
-        // password. An explicit currentPassword hint takes precedence.
-        val passwordId = currentPasswordCandidates.firstOrNull() ?: passwordCandidates.singleOrNull()
-        if (usernameId == null && passwordId != null) usernameId = fallbackTextIds.firstOrNull()
+        visit(root, rootDomain)
+
+        // Prefer an explicit current-password hint. If several password fields are ambiguous,
+        // do not guess which one is the login field.
+        val selectedPassword = currentPasswordCandidates.firstOrNull() ?: passwordCandidates.singleOrNull()
+        val selectedUsername = explicitUsername ?: if (selectedPassword != null) fallbackTextIds.firstOrNull() else null
+        val usernameId = selectedUsername?.first
+        val passwordId = selectedPassword?.first
+        val usernameDomain = selectedUsername?.second
+        val passwordDomain = selectedPassword?.second
+        if (!AutofillMatchUtils.domainsCompatible(usernameDomain, passwordDomain)) return null
+
         if (usernameId == null && passwordId == null) return null
+        val webDomain = passwordDomain ?: usernameDomain ?: rootDomain
         return FillTarget(packageName, webDomain, usernameId, passwordId)
     }
 
