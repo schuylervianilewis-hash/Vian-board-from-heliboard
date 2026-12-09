@@ -601,6 +601,30 @@ class SecurityVaultDao private constructor(
     }
 
     /**
+     * Returns entries with explicit app/package or website associations. Callers must still
+     * perform strict exact-package or domain-boundary matching. Titles are never searched here.
+     */
+    fun findAutofillCandidates(): List<VaultEntryEntity> = synchronized(this) {
+        val result = mutableListOf<VaultEntryEntity>()
+        try {
+            dbHelper.readableDatabase.query(
+                SecurityVaultDatabase.TABLE_ENTRIES,
+                null,
+                "${SecurityVaultDatabase.COLUMN_ENTRY_URL_OR_PKG} IS NOT NULL AND TRIM(${SecurityVaultDatabase.COLUMN_ENTRY_URL_OR_PKG}) != ''",
+                null,
+                null,
+                null,
+                "${SecurityVaultDatabase.COLUMN_ENTRY_UPDATED_AT} DESC"
+            ).use { cursor ->
+                while (cursor.moveToNext()) result.add(parseEntry(cursor))
+            }
+        } catch (t: Throwable) {
+            LogCatcher.log('E', TAG, "findAutofillCandidates error (" + t.javaClass.simpleName + ")")
+        }
+        return result
+    }
+
+    /**
      * Fast indexed search matching active package name or web domain hint.
      * Used by SuggestionStripView to render instant credential pills.
      */

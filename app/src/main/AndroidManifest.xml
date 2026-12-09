@@ -38,6 +38,22 @@ GPL-3.0-only
         tools:remove="android:appComponentFactory"
         tools:targetApi="33">
 
+        <!-- Android Autofill provider in a dedicated lightweight process. -->
+        <service
+            android:name="helium314.keyboard.security.autofill.VianboardAutofillService"
+            android:label="@string/autofill_service_label"
+            android:description="@string/autofill_service_description"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE"
+            android:process=":autofill"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.autofill"
+                android:resource="@xml/autofill_service" />
+        </service>
+
         <!-- Services -->
         <service
             android:name="LatinIME"
@@ -136,6 +152,13 @@ GPL-3.0-only
             android:noHistory="true"
             android:windowSoftInputMode="adjustResize|stateVisible"
             android:configChanges="orientation|screenSize" />
+
+        <activity
+            android:name="helium314.keyboard.security.autofill.AutofillAuthActivity"
+            android:process=":autofill"
+            android:theme="@style/platformActivityTheme"
+            android:excludeFromRecents="true"
+            android:exported="false" />
 
         <activity
             android:name="helium314.keyboard.security.BiometricAuthTrampolineActivity"

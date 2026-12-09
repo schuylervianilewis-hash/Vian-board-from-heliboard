@@ -476,3 +476,40 @@
   - Pending branch read-back, GitHub Actions build/test, and on-device navigation checks. No runtime verification is claimed by this receipt.
 - **Deviation / follow-up**:
   - None. Keep PR #1 draft and unmerged. On device, verify Main Settings → Audio → Voice Input and Main Settings → Audio → Text-to-Speech, back navigation, and Android System TTS Settings opening directly on Text-to-Speech.
+
+
+### Receipt 008-17
+- Timestamp: 2026-12-10
+- Requested: Implement the approved native Android Autofill provider backed by the existing Security Vault, with strict app/domain association, configured vault authentication, and a separate 30-second Autofill authorization.
+- Branch: feature/security-vault-autofill
+- Base: inspected PR #1 branch head cb44e5349d2533ace03a4a2b7cda6383976ac655.
+- The Autofill branch is intentionally stacked on fix/rhvoice-native-build so its PR can remain separate from PR #1. Retarget to main after PR #1 merges.
+- Exact files changed:
+  - app/src/main/AndroidManifest.xml
+  - app/src/main/java/helium314/keyboard/latin/App.kt
+  - app/src/main/java/helium314/keyboard/security/VaultSessionManager.kt
+  - app/src/main/java/helium314/keyboard/security/vault/data/SecurityVaultDao.kt
+  - app/src/main/java/helium314/keyboard/security/autofill/AutofillMatchUtils.kt (new)
+  - app/src/main/java/helium314/keyboard/security/autofill/AutofillAuthorization.kt (new)
+  - app/src/main/java/helium314/keyboard/security/autofill/AutofillCredentialDataset.kt (new)
+  - app/src/main/java/helium314/keyboard/security/autofill/VianboardAutofillService.kt (new)
+  - app/src/main/java/helium314/keyboard/security/autofill/AutofillAuthActivity.kt (new)
+  - app/src/main/res/xml/autofill_service.xml (new)
+  - app/src/main/res/values/strings.xml
+  - app/src/test/java/helium314/keyboard/security/autofill/AutofillIntegrationTest.kt (new)
+  - BLUEPRINT.md
+  - receipts/RECEIPTS_008.md
+- What changed:
+  1. Registered the provider with the platform binding permission and dedicated :autofill process. The auth activity shares that process and does not reuse the main-process static biometric callback.
+  2. Added process isolation so :autofill skips keyboard-wide startup initialization.
+  3. Added a DAO path for explicitly associated records and strict exact-package / normalized-host-boundary matching. Existing suggestion-strip lookup is unchanged.
+  4. Added authentication through the configured Security Vault primary method and configured backup method. Pattern verification uses the existing Security Vault pattern hash and lockout. Biometric/device-lock confirmation does not start or extend the ordinary vault session.
+  5. Added an in-memory 30-second Autofill authorization, separate from normal Security Vault session timers. It is invalidated on expiry, cancellation, lockout, and process teardown.
+  6. Added username/password datasets only. Multiple accounts show title and username but never password. Save/update prompts and TOTP remain out of scope.
+  7. Added sanitized Log Keeper events and focused Robolectric tests. No database schema change, second credential store, AccessibilityService, continuous scanner, or new runtime permission was added.
+- Verification status:
+  - Pending GitHub Actions build/tests for this branch.
+  - Physical-device checks remain required for provider selection, app and website matching, primary/backup authentication, multi-account selection, cancellation/lockout/expiry, actual field filling, and API 24–25 fallback.
+  - Android may retain a returned Autofill dataset in its in-memory Autofill UI after the service created it. The 30-second authorization gates service-side dataset creation; Android controls the final presentation/selection lifecycle.
+- Deviation/follow-up:
+  - No unrelated source or settings UI changes were intended. PR #1 remains untouched and unmerged. Keep the Autofill PR draft until CI and on-device QA pass.

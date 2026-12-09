@@ -1769,3 +1769,14 @@ Vianboard is a fully customizable, privacy-conscious offline Android keyboard ap
   - Preserved the Android TTS engine settings entry point: `TtsSettingsActivity` continues to start directly at `SettingsDestination.TextToSpeech`, not at the Audio landing page.
   - No changes to Whisper/RHVoice services, native code, process isolation, package storage, permissions, or Autofill.
   - Build/CI and device navigation QA are tracked separately; source edits alone are not considered runtime verification.
+
+
+- 2026-12-10 — Phase 130 (Android Autofill backed by Security Vault)
+  - Registered a native Android AutofillService in the dedicated :autofill process. App.onCreate() skips keyboard-wide initialization for :autofill, like the existing :voice and :tts workers.
+  - The provider is event-driven by Android Autofill requests. It does not poll, scan other apps, use AccessibilityService, or run a permanent background monitor. API 26+ receives native Autofill; API 24–25 retains manual Security Vault use.
+  - Reuses the existing security_vault.db under noBackupFilesDir, existing DAO, and existing Android Keystore AES-GCM key. No second credential store or database/schema change was introduced.
+  - Added a read path for entries with explicit url_or_package associations. Matching is exact package equality or normalized website host equality/subdomain-boundary matching; titles and substring matching are never used as authorization.
+  - Credentials are withheld behind the configured Security Vault primary authentication method and configured backup method. The new :autofill activity does not call startSecuritySession() and does not modify the existing biometric trampoline or keyboard unlock route.
+  - Successful authentication grants a process-local 30-second Autofill authorization. It is not persisted and does not extend the normal Security Vault session. Cancellation, process teardown, expiry, or lockout invalidates it. Persisted lockout state is refreshed across processes to avoid stale in-memory attempt counts.
+  - Only username/password fields are handled. Multiple accounts are presented using entry title and username only; passwords are never shown in the chooser. Save/update prompts and TOTP filling remain deferred. Diagnostics contain event names and exception classes only, not package/domain, form, username, or password values.
+  - Added focused Robolectric coverage for strict package/domain matching, 30-second authorization expiry, process startup isolation, and manifest registration. CI and physical-device Autofill QA remain separate; source changes are not device verification.

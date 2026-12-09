@@ -111,6 +111,10 @@ object VaultSessionManager {
     }
 
     fun getLockoutRemainingMs(context: Context): Long = synchronized(lockoutLock) {
+        // Vault authentication can run in the main process and dedicated :autofill process.
+        // Refresh persisted state so one process cannot rely on a stale in-memory attempt count.
+        cachedFailedAttempts = context.prefs().getInt(PREF_FAILED_ATTEMPTS, 0).coerceAtLeast(0)
+        cachedLockoutUntilMs = context.prefs().getLong(PREF_LOCKOUT_UNTIL_MS, 0L).coerceAtLeast(0L)
         val now = System.currentTimeMillis()
         normalizeLockoutStateLocked(context, now)
         if (cachedLockoutUntilMs <= 0L) return 0L
@@ -134,6 +138,8 @@ object VaultSessionManager {
     }
 
     private fun recordFailedAttemptLocked(context: Context): Boolean = synchronized(lockoutLock) {
+        cachedFailedAttempts = context.prefs().getInt(PREF_FAILED_ATTEMPTS, 0).coerceAtLeast(0)
+        cachedLockoutUntilMs = context.prefs().getLong(PREF_LOCKOUT_UNTIL_MS, 0L).coerceAtLeast(0L)
         val now = System.currentTimeMillis()
         normalizeLockoutStateLocked(context, now)
         cachedFailedAttempts += 1

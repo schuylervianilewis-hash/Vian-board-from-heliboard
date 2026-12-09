@@ -1366,6 +1366,20 @@ New dictionary:
     <string name="audio_settings_summary">Voice input and speech output settings</string>
     <string name="audio_voice_input_summary">Offline Whisper speech recognition and voice typing settings</string>
     <string name="security_vault">Security Vault</string>
+    <string name="autofill_service_label">Vianboard Security Vault</string>
+    <string name="autofill_service_description">Fill saved logins from Security Vault after verification.</string>
+    <string name="vault_autofill_auth_title">Unlock Vianboard</string>
+    <string name="vault_autofill_auth_message">Verify your identity to fill a saved login.</string>
+    <string name="vault_autofill_pattern_prompt">Draw your Security Vault pattern.</string>
+    <string name="vault_autofill_pattern_not_configured">No Security Vault pattern is configured. Set one up or use your configured backup method.</string>
+    <string name="vault_autofill_pattern_incorrect">Pattern not recognized. Try again.</string>
+    <string name="vault_autofill_locked_out">Vault locked. Try again in %1$d seconds.</string>
+    <string name="vault_autofill_use_backup">Use backup method</string>
+    <string name="vault_autofill_cancel">Cancel</string>
+    <string name="vault_autofill_select_account">Choose an account</string>
+    <string name="vault_autofill_biometric_unavailable">Biometric authentication is unavailable. Use your configured backup method.</string>
+    <string name="vault_autofill_device_lock_unavailable">Device screen-lock authentication is unavailable.</string>
+    <string name="vault_autofill_auth_retry">Authentication was cancelled or unavailable. Retry or use your backup method.</string>
 
     <string name="voice_input_enabled">Enable Voice Input</string>
     <string name="voice_input_enabled_summary">Offline Whisper speech-to-text recognition</string>

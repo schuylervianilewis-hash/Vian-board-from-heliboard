@@ -24,7 +24,11 @@ class App : Application() {
         appInstance = this
         val processName = currentProcessName(this)
         if (!shouldInitializeKeyboardStack(processName, packageName)) {
-            val workerName = if (isTtsWorkerProcessName(processName, packageName)) ":tts" else ":voice"
+            val workerName = when {
+                isAutofillWorkerProcessName(processName, packageName) -> ":autofill"
+                isTtsWorkerProcessName(processName, packageName) -> ":tts"
+                else -> ":voice"
+            }
             android.util.Log.i("App", "Initialized lightweight $workerName worker process")
             return
         }
@@ -118,6 +122,13 @@ class App : Application() {
             return processName.endsWith(":tts")
         }
 
+        @JvmStatic
+        internal fun isAutofillWorkerProcessName(processName: String?, packageName: String? = null): Boolean {
+            if (processName.isNullOrBlank()) return false
+            if (!packageName.isNullOrBlank() && processName == "$packageName:autofill") return true
+            return processName.endsWith(":autofill")
+        }
+
         /**
          * Only the main application process may initialize the keyboard startup stack.
          * Worker processes must stay lightweight and initialize their own dependencies.
@@ -125,7 +136,8 @@ class App : Application() {
         @JvmStatic
         internal fun shouldInitializeKeyboardStack(processName: String?, packageName: String? = null): Boolean {
             return !isVoiceWorkerProcessName(processName, packageName) &&
-                !isTtsWorkerProcessName(processName, packageName)
+                !isTtsWorkerProcessName(processName, packageName) &&
+                !isAutofillWorkerProcessName(processName, packageName)
         }
     }
 }
