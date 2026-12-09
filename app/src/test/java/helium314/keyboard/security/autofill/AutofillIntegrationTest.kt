@@ -5,6 +5,9 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import helium314.keyboard.latin.App
+import helium314.keyboard.security.VaultSessionManager
+import java.io.File
+import java.io.RandomAccessFile
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -22,6 +25,7 @@ class AutofillIntegrationTest {
     @AfterTest
     fun tearDown() {
         AutofillAuthorization.invalidate()
+        VaultSessionManager.resetLockout(context)
     }
 
     @Test
@@ -49,6 +53,21 @@ class AutofillIntegrationTest {
         AutofillAuthorization.grantAt(50_000L)
         AutofillAuthorization.invalidate()
         assertFalse(AutofillAuthorization.isValidAt(50_001L))
+    }
+
+    @Test
+    fun lockoutStateIsReadFromSharedNoBackupFile() {
+        val stateFile = File(context.noBackupFilesDir, "security_vault_lockout_state.bin")
+        stateFile.parentFile?.mkdirs()
+        RandomAccessFile(stateFile, "rw").use { file ->
+            file.setLength(0L)
+            file.writeInt(VaultSessionManager.MAX_FAILED_ATTEMPTS)
+            file.writeLong(System.currentTimeMillis() + 15_000L)
+            file.fd.sync()
+        }
+        assertTrue(VaultSessionManager.getLockoutRemainingMs(context) > 0L)
+        VaultSessionManager.resetLockout(context)
+        assertEquals(0L, VaultSessionManager.getLockoutRemainingMs(context))
     }
 
     @Test

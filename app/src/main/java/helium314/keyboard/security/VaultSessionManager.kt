@@ -6,6 +6,8 @@ import android.os.SystemClock
 import androidx.core.content.edit
 import helium314.keyboard.latin.utils.LogCatcher
 import helium314.keyboard.latin.utils.prefs
+import java.io.File
+import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
@@ -64,6 +66,7 @@ object VaultSessionManager {
 
     private const val PREF_FAILED_ATTEMPTS = "pref_vault_failed_attempts"
     private const val PREF_LOCKOUT_UNTIL_MS = "pref_vault_lockout_until_ms"
+    private const val LOCKOUT_STATE_FILE = "security_vault_lockout_state.bin"
 
     const val MAX_FAILED_ATTEMPTS = 5
     const val LOCKOUT_DURATION_MS = 30_000L // 30 seconds
@@ -81,80 +84,144 @@ object VaultSessionManager {
     private var cachedFailedAttempts: Int = -1
     private var cachedLockoutUntilMs: Long = -1L
 
-    private fun ensureLockoutLoadedLocked(context: Context) {
-        if (cachedFailedAttempts < 0 || cachedLockoutUntilMs < 0L) {
-            val sp = context.prefs()
-            cachedFailedAttempts = sp.getInt(PREF_FAILED_ATTEMPTS, 0).coerceAtLeast(0)
-            cachedLockoutUntilMs = sp.getLong(PREF_LOCKOUT_UNTIL_MS, 0L).coerceAtLeast(0L)
+    private data class LockoutState(val failedAttempts: Int, val lockoutUntilMs: Long)
+
+    /**
+     * Shared file locking is used because SharedPreferences caches are process-local and cannot
+     * safely coordinate brute-force attempts between the main app and the :autofill process.
+     * The legacy preference values are retained as a migration source and compatibility mirror.
+     */
+    private fun <T> withLockoutStateFile(context: Context, action: (RandomAccessFile) -> T): T {
+        val file = File(context.noBackupFilesDir, LOCKOUT_STATE_FILE)
+        file.parentFile?.let { if (!it.exists()) it.mkdirs() }
+        return RandomAccessFile(file, "rw").use { raf ->
+            raf.channel.lock().use {
+                if (raf.length() < 12L) {
+                    val prefs = context.prefs()
+                    raf.setLength(0L)
+                    raf.writeInt(prefs.getInt(PREF_FAILED_ATTEMPTS, 0).coerceAtLeast(0))
+                    raf.writeLong(prefs.getLong(PREF_LOCKOUT_UNTIL_MS, 0L).coerceAtLeast(0L))
+                    raf.fd.sync()
+                }
+                action(raf)
+            }
         }
     }
 
-    private fun normalizeLockoutStateLocked(context: Context, nowMs: Long = System.currentTimeMillis()) {
-        ensureLockoutLoadedLocked(context)
-        if (cachedLockoutUntilMs > 0L) {
-            if (nowMs >= cachedLockoutUntilMs) {
-                // Cooldown expired: clear lockout and grant a fresh batch of attempts
-                cachedLockoutUntilMs = 0L
-                cachedFailedAttempts = 0
-                context.prefs().edit {
-                    remove(PREF_LOCKOUT_UNTIL_MS)
-                    remove(PREF_FAILED_ATTEMPTS)
-                }
-            } else if (cachedLockoutUntilMs - nowMs > LOCKOUT_DURATION_MS) {
-                // Clamp against backwards system clock adjustments
-                cachedLockoutUntilMs = nowMs + LOCKOUT_DURATION_MS
-                context.prefs().edit {
-                    putLong(PREF_LOCKOUT_UNTIL_MS, cachedLockoutUntilMs)
-                }
-            }
+    private fun readLockoutState(raf: RandomAccessFile): LockoutState {
+        raf.seek(0L)
+        return LockoutState(
+            failedAttempts = raf.readInt().coerceAtLeast(0),
+            lockoutUntilMs = raf.readLong().coerceAtLeast(0L)
+        )
+    }
+
+    private fun writeLockoutState(raf: RandomAccessFile, state: LockoutState) {
+        raf.setLength(0L)
+        raf.seek(0L)
+        raf.writeInt(state.failedAttempts.coerceAtLeast(0))
+        raf.writeLong(state.lockoutUntilMs.coerceAtLeast(0L))
+        raf.fd.sync()
+    }
+
+    private fun persistLockoutMirror(context: Context, state: LockoutState) {
+        context.prefs().edit {
+            putInt(PREF_FAILED_ATTEMPTS, state.failedAttempts)
+            if (state.lockoutUntilMs > 0L) putLong(PREF_LOCKOUT_UNTIL_MS, state.lockoutUntilMs)
+            else remove(PREF_LOCKOUT_UNTIL_MS)
         }
     }
 
     fun getLockoutRemainingMs(context: Context): Long = synchronized(lockoutLock) {
-        // Vault authentication can run in the main process and dedicated :autofill process.
-        // Refresh persisted state so one process cannot rely on a stale in-memory attempt count.
-        cachedFailedAttempts = context.prefs().getInt(PREF_FAILED_ATTEMPTS, 0).coerceAtLeast(0)
-        cachedLockoutUntilMs = context.prefs().getLong(PREF_LOCKOUT_UNTIL_MS, 0L).coerceAtLeast(0L)
-        val now = System.currentTimeMillis()
-        normalizeLockoutStateLocked(context, now)
-        if (cachedLockoutUntilMs <= 0L) return 0L
-        return (cachedLockoutUntilMs - now).coerceIn(0L, LOCKOUT_DURATION_MS)
+        try {
+            withLockoutStateFile(context) { raf ->
+                var state = readLockoutState(raf)
+                val now = System.currentTimeMillis()
+                if (state.lockoutUntilMs > 0L && now >= state.lockoutUntilMs) {
+                    state = LockoutState(0, 0L)
+                    writeLockoutState(raf, state)
+                    context.prefs().edit {
+                        remove(PREF_FAILED_ATTEMPTS)
+                        remove(PREF_LOCKOUT_UNTIL_MS)
+                    }
+                } else if (state.lockoutUntilMs - now > LOCKOUT_DURATION_MS) {
+                    state = state.copy(lockoutUntilMs = now + LOCKOUT_DURATION_MS)
+                    writeLockoutState(raf, state)
+                    persistLockoutMirror(context, state)
+                }
+                cachedFailedAttempts = state.failedAttempts
+                cachedLockoutUntilMs = state.lockoutUntilMs
+                if (state.lockoutUntilMs <= 0L) 0L
+                else (state.lockoutUntilMs - now).coerceIn(0L, LOCKOUT_DURATION_MS)
+            }
+        } catch (t: Throwable) {
+            cachedFailedAttempts = MAX_FAILED_ATTEMPTS
+            cachedLockoutUntilMs = System.currentTimeMillis() + LOCKOUT_DURATION_MS
+            LogCatcher.log('E', TAG, "Lockout state read failed (" + t.javaClass.simpleName + ")")
+            LOCKOUT_DURATION_MS
+        }
     }
 
     fun isLockedOut(context: Context): Boolean = getLockoutRemainingMs(context) > 0L
 
-    fun getFailedAttemptCount(context: Context): Int = synchronized(lockoutLock) {
-        normalizeLockoutStateLocked(context)
-        return cachedFailedAttempts
+    fun getFailedAttemptCount(context: Context): Int {
+        getLockoutRemainingMs(context)
+        return synchronized(lockoutLock) { cachedFailedAttempts.coerceAtLeast(0) }
     }
 
     fun resetLockout(context: Context? = null) = synchronized(lockoutLock) {
-        cachedFailedAttempts = 0
-        cachedLockoutUntilMs = 0L
-        context?.prefs()?.edit {
-            remove(PREF_FAILED_ATTEMPTS)
-            remove(PREF_LOCKOUT_UNTIL_MS)
+        if (context == null) {
+            cachedFailedAttempts = 0
+            cachedLockoutUntilMs = 0L
+            return
+        }
+        try {
+            withLockoutStateFile(context) { raf ->
+                val cleared = LockoutState(0, 0L)
+                writeLockoutState(raf, cleared)
+                context.prefs().edit {
+                    remove(PREF_FAILED_ATTEMPTS)
+                    remove(PREF_LOCKOUT_UNTIL_MS)
+                }
+                cachedFailedAttempts = 0
+                cachedLockoutUntilMs = 0L
+            }
+        } catch (t: Throwable) {
+            cachedFailedAttempts = MAX_FAILED_ATTEMPTS
+            cachedLockoutUntilMs = System.currentTimeMillis() + LOCKOUT_DURATION_MS
+            LogCatcher.log('E', TAG, "Lockout reset failed (" + t.javaClass.simpleName + ")")
         }
     }
 
     private fun recordFailedAttemptLocked(context: Context): Boolean = synchronized(lockoutLock) {
-        cachedFailedAttempts = context.prefs().getInt(PREF_FAILED_ATTEMPTS, 0).coerceAtLeast(0)
-        cachedLockoutUntilMs = context.prefs().getLong(PREF_LOCKOUT_UNTIL_MS, 0L).coerceAtLeast(0L)
-        val now = System.currentTimeMillis()
-        normalizeLockoutStateLocked(context, now)
-        cachedFailedAttempts += 1
-        var triggeredLockout = false
-        if (cachedFailedAttempts >= MAX_FAILED_ATTEMPTS) {
-            cachedLockoutUntilMs = now + LOCKOUT_DURATION_MS
-            triggeredLockout = true
-        }
-        context.prefs().edit {
-            putInt(PREF_FAILED_ATTEMPTS, cachedFailedAttempts)
-            if (triggeredLockout) {
-                putLong(PREF_LOCKOUT_UNTIL_MS, cachedLockoutUntilMs)
+        try {
+            withLockoutStateFile(context) { raf ->
+                val now = System.currentTimeMillis()
+                val current = readLockoutState(raf)
+                if (current.lockoutUntilMs > now) {
+                    cachedFailedAttempts = current.failedAttempts
+                    cachedLockoutUntilMs = current.lockoutUntilMs
+                    true
+                } else {
+                    val attempts = if (current.lockoutUntilMs > 0L) 1 else current.failedAttempts + 1
+                    val triggered = attempts >= MAX_FAILED_ATTEMPTS
+                    val updated = LockoutState(
+                        failedAttempts = attempts,
+                        lockoutUntilMs = if (triggered) now + LOCKOUT_DURATION_MS else 0L
+                    )
+                    writeLockoutState(raf, updated)
+                    persistLockoutMirror(context, updated)
+                    cachedFailedAttempts = updated.failedAttempts
+                    cachedLockoutUntilMs = updated.lockoutUntilMs
+                    triggered
+                }
             }
+        } catch (t: Throwable) {
+            cachedFailedAttempts = MAX_FAILED_ATTEMPTS
+            cachedLockoutUntilMs = System.currentTimeMillis() + LOCKOUT_DURATION_MS
+            LogCatcher.log('E', TAG, "Lockout update failed (" + t.javaClass.simpleName + ")")
+            true
         }
-        return triggeredLockout
     }
 
     /** Checks if a master pattern is currently configured */

@@ -120,7 +120,6 @@ class VianboardAutofillService : AutofillService() {
     }
 
     override fun onDestroy() {
-        AutofillAuthorization.invalidate()
         executor.shutdownNow()
         super.onDestroy()
     }
