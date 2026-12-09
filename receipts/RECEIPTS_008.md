@@ -505,7 +505,7 @@
   3. Added a DAO path for explicitly associated records and strict exact-package / normalized-host-boundary matching. Existing suggestion-strip lookup is unchanged.
   4. Added authentication through the configured Security Vault primary method and configured backup method. Pattern verification uses the existing Security Vault pattern hash and lockout. Biometric/device-lock confirmation does not start or extend the ordinary vault session.
   5. Added an in-memory 30-second Autofill authorization, separate from normal Security Vault session timers. It is invalidated on expiry, cancellation, lockout, and process death. Pattern brute-force lockout uses a file-locked noBackupFilesDir state record so the main and Autofill processes cannot rely on stale SharedPreferences caches. A lockout that begins after a grant invalidates it; a configured biometric/device-credential primary method is not blocked by an existing pattern-only lockout.
-  6. Added username/password datasets only and excludes fields explicitly marked as new-password fields. Multiple accounts show title and username but never password. Save/update prompts and TOTP remain out of scope.
+  6. Added username/password datasets only and excludes new/confirmation-password fields and does not guess when a form has multiple ambiguous password inputs. Multiple accounts show title and username but never password. Save/update prompts and TOTP remain out of scope.
   7. Added sanitized Log Keeper events and focused Robolectric tests. No database schema change, second credential store, AccessibilityService, continuous scanner, or new runtime permission was added.
 - Verification status:
   - Pending GitHub Actions build/tests for this branch.

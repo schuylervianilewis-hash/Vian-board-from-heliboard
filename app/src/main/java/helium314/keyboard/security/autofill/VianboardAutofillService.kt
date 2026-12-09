@@ -134,7 +134,8 @@ class VianboardAutofillService : AutofillService() {
         val root = structure.getWindowNodeAt(0).rootViewNode
         var webDomain: String? = null
         var usernameId: AutofillId? = null
-        var passwordId: AutofillId? = null
+        val passwordCandidates = ArrayList<AutofillId>()
+        val currentPasswordCandidates = ArrayList<AutofillId>()
         val fallbackTextIds = ArrayList<AutofillId>()
 
         fun visit(node: AssistStructure.ViewNode) {
@@ -143,15 +144,20 @@ class VianboardAutofillService : AutofillService() {
             if (id != null) {
                 val hints = node.autofillHints.orEmpty().map { it.lowercase(Locale.ROOT) }
                 val inputType = node.inputType
-                val isNewPassword = hints.any { it == "newpassword" || it == "new_password" }
+                val resourceName = node.idEntry.orEmpty().lowercase(Locale.ROOT)
+                val isNewPassword = hints.any { it == "newpassword" || it == "new_password" } ||
+                    resourceName.contains("new_password") || resourceName.contains("newpassword") ||
+                    resourceName.contains("confirm_password") || resourceName.contains("confirmpassword")
+                val isCurrentPassword = hints.any { it == "currentpassword" }
                 val isPassword = !isNewPassword && (
                     hints.any { it == "password" || it == "currentpassword" } ||
                         isPasswordInputType(inputType)
                     )
                 if (isNewPassword) {
-                    // Never offer an existing credential into a new-password/registration field.
+                    // Never offer an existing credential into a new/confirmation password field.
                 } else if (isPassword) {
-                    if (passwordId == null) passwordId = id
+                    passwordCandidates.add(id)
+                    if (isCurrentPassword) currentPasswordCandidates.add(id)
                 } else if (hints.any { it == "username" || it == "emailaddress" || it == "email" || it == "login" }) {
                     if (usernameId == null) usernameId = id
                 } else if (isTextInputType(inputType)) {
@@ -161,6 +167,9 @@ class VianboardAutofillService : AutofillService() {
             for (index in 0 until node.childCount) visit(node.getChildAt(index))
         }
         visit(root)
+        // If a form has several ambiguous password inputs, do not guess which one is the login
+        // password. An explicit currentPassword hint takes precedence.
+        val passwordId = currentPasswordCandidates.firstOrNull() ?: passwordCandidates.singleOrNull()
         if (usernameId == null && passwordId != null) usernameId = fallbackTextIds.firstOrNull()
         if (usernameId == null && passwordId == null) return null
         return FillTarget(packageName, webDomain, usernameId, passwordId)
