@@ -35,7 +35,7 @@ class AutofillAuthActivity : Activity() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         buildContent()
         val lockoutMs = VaultSessionManager.getLockoutRemainingMs(this)
-        if (lockoutMs > 0L) {
+        if (lockoutMs > 0L && primaryMethod == UnlockMethod.PATTERN) {
             showLockout(lockoutMs)
             return
         }

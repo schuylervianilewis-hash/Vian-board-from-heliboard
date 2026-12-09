@@ -9,23 +9,25 @@ import helium314.keyboard.security.vault.crypto.VaultCryptoManager
 internal object AutofillAuthorization {
     const val DURATION_MS = 30_000L
     @Volatile private var expiresAtElapsedMs: Long = 0L
+    @Volatile private var lockoutUntilAtGrantMs: Long = 0L
 
     @Synchronized
     fun grant(context: Context): Boolean {
-        if (VaultSessionManager.getLockoutRemainingMs(context) > 0L ||
-            !VaultCryptoManager.isKeyInitialized()
-        ) {
+        val lockoutSnapshot = VaultSessionManager.getLockoutUntilMs(context)
+        if (lockoutSnapshot == Long.MAX_VALUE || !VaultCryptoManager.isKeyInitialized()) {
             invalidate()
             return false
         }
-        grantAt(SystemClock.elapsedRealtime())
+        grantAt(SystemClock.elapsedRealtime(), lockoutSnapshot)
         return true
     }
 
     @Synchronized
     fun isValid(context: Context): Boolean {
         if (!isValidAt(SystemClock.elapsedRealtime())) return false
-        if (VaultSessionManager.getLockoutRemainingMs(context) > 0L ||
+        val currentLockoutUntil = VaultSessionManager.getLockoutUntilMs(context)
+        if (currentLockoutUntil == Long.MAX_VALUE ||
+            currentLockoutUntil > lockoutUntilAtGrantMs ||
             !VaultCryptoManager.isKeyInitialized()
         ) {
             invalidate()
@@ -34,11 +36,16 @@ internal object AutofillAuthorization {
         return true
     }
 
-    @Synchronized fun invalidate() { expiresAtElapsedMs = 0L }
+    @Synchronized
+    fun invalidate() {
+        expiresAtElapsedMs = 0L
+        lockoutUntilAtGrantMs = 0L
+    }
 
     @Synchronized
-    internal fun grantAt(nowElapsedMs: Long) {
+    internal fun grantAt(nowElapsedMs: Long, lockoutUntilMs: Long = 0L) {
         expiresAtElapsedMs = nowElapsedMs + DURATION_MS
+        lockoutUntilAtGrantMs = lockoutUntilMs
     }
 
     @Synchronized

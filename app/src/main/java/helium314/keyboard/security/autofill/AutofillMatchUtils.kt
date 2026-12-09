@@ -8,7 +8,7 @@ import java.util.Locale
 internal object AutofillMatchUtils {
     fun matches(association: String?, packageName: String?, webDomain: String?): Boolean {
         val stored = association?.trim()?.takeIf { it.isNotEmpty() } ?: return false
-        if (!packageName.isNullOrBlank() && stored.equals(packageName.trim(), ignoreCase = true)) return true
+        if (!packageName.isNullOrBlank() && stored == packageName.trim()) return true
         val storedHost = normalizeHost(stored) ?: return false
         val requestedHost = normalizeHost(webDomain) ?: return false
         return requestedHost == storedHost || requestedHost.endsWith(".$storedHost")

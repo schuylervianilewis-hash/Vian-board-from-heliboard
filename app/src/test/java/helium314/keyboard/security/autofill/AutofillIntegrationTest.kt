@@ -33,6 +33,7 @@ class AutofillIntegrationTest {
         assertTrue(AutofillMatchUtils.matches("com.example.app", "com.example.app", null))
         assertFalse(AutofillMatchUtils.matches("com.example.app", "com.example.application", null))
         assertFalse(AutofillMatchUtils.matches("fakecom.example.app", "com.example.app", null))
+        assertFalse(AutofillMatchUtils.matches("com.Example.app", "com.example.app", null))
     }
 
     @Test

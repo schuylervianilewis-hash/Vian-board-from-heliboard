@@ -138,9 +138,14 @@ class VianboardAutofillService : AutofillService() {
             if (id != null) {
                 val hints = node.autofillHints.orEmpty().map { it.lowercase(Locale.ROOT) }
                 val inputType = node.inputType
-                val isPassword = hints.any { it == "password" || it == "currentpassword" } ||
-                    isPasswordInputType(inputType)
-                if (isPassword) {
+                val isNewPassword = hints.any { it == "newpassword" || it == "new_password" }
+                val isPassword = !isNewPassword && (
+                    hints.any { it == "password" || it == "currentpassword" } ||
+                        isPasswordInputType(inputType)
+                    )
+                if (isNewPassword) {
+                    // Never offer an existing credential into a new-password/registration field.
+                } else if (isPassword) {
                     if (passwordId == null) passwordId = id
                 } else if (hints.any { it == "username" || it == "emailaddress" || it == "email" || it == "login" }) {
                     if (usernameId == null) usernameId = id

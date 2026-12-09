@@ -83,6 +83,7 @@ object VaultSessionManager {
     private val lockoutLock = Any()
     private var cachedFailedAttempts: Int = -1
     private var cachedLockoutUntilMs: Long = -1L
+    private var lockoutStateReadFailed: Boolean = false
 
     private data class LockoutState(val failedAttempts: Int, val lockoutUntilMs: Long)
 
@@ -151,14 +152,23 @@ object VaultSessionManager {
                 }
                 cachedFailedAttempts = state.failedAttempts
                 cachedLockoutUntilMs = state.lockoutUntilMs
+                lockoutStateReadFailed = false
                 if (state.lockoutUntilMs <= 0L) 0L
                 else (state.lockoutUntilMs - now).coerceIn(0L, LOCKOUT_DURATION_MS)
             }
         } catch (t: Throwable) {
             cachedFailedAttempts = MAX_FAILED_ATTEMPTS
             cachedLockoutUntilMs = System.currentTimeMillis() + LOCKOUT_DURATION_MS
+            lockoutStateReadFailed = true
             LogCatcher.log('E', TAG, "Lockout state read failed (" + t.javaClass.simpleName + ")")
             LOCKOUT_DURATION_MS
+        }
+    }
+
+    fun getLockoutUntilMs(context: Context): Long {
+        getLockoutRemainingMs(context)
+        return synchronized(lockoutLock) {
+            if (lockoutStateReadFailed) Long.MAX_VALUE else cachedLockoutUntilMs.coerceAtLeast(0L)
         }
     }
 
@@ -185,10 +195,12 @@ object VaultSessionManager {
                 }
                 cachedFailedAttempts = 0
                 cachedLockoutUntilMs = 0L
+                lockoutStateReadFailed = false
             }
         } catch (t: Throwable) {
             cachedFailedAttempts = MAX_FAILED_ATTEMPTS
             cachedLockoutUntilMs = System.currentTimeMillis() + LOCKOUT_DURATION_MS
+            lockoutStateReadFailed = true
             LogCatcher.log('E', TAG, "Lockout reset failed (" + t.javaClass.simpleName + ")")
         }
     }
@@ -213,12 +225,14 @@ object VaultSessionManager {
                     persistLockoutMirror(context, updated)
                     cachedFailedAttempts = updated.failedAttempts
                     cachedLockoutUntilMs = updated.lockoutUntilMs
+                    lockoutStateReadFailed = false
                     triggered
                 }
             }
         } catch (t: Throwable) {
             cachedFailedAttempts = MAX_FAILED_ATTEMPTS
             cachedLockoutUntilMs = System.currentTimeMillis() + LOCKOUT_DURATION_MS
+            lockoutStateReadFailed = true
             LogCatcher.log('E', TAG, "Lockout update failed (" + t.javaClass.simpleName + ")")
             true
         }
