@@ -22,8 +22,10 @@ class App : Application() {
         super.onCreate()
         app = this
         appInstance = this
-        if (isVoiceWorkerProcess(this)) {
-            android.util.Log.i("App", "Initialized lightweight :voice worker process")
+        val processName = currentProcessName(this)
+        if (!shouldInitializeKeyboardStack(processName, packageName)) {
+            val workerName = if (isTtsWorkerProcessName(processName, packageName)) ":tts" else ":voice"
+            android.util.Log.i("App", "Initialized lightweight $workerName worker process")
             return
         }
         helium314.keyboard.latin.utils.LogCatcher.init(this)
@@ -114,6 +116,16 @@ class App : Application() {
             if (processName.isNullOrBlank()) return false
             if (!packageName.isNullOrBlank() && processName == "$packageName:tts") return true
             return processName.endsWith(":tts")
+        }
+
+        /**
+         * Only the main application process may initialize the keyboard startup stack.
+         * Worker processes must stay lightweight and initialize their own dependencies.
+         */
+        @JvmStatic
+        internal fun shouldInitializeKeyboardStack(processName: String?, packageName: String? = null): Boolean {
+            return !isVoiceWorkerProcessName(processName, packageName) &&
+                !isTtsWorkerProcessName(processName, packageName)
         }
     }
 }

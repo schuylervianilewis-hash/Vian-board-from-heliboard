@@ -431,3 +431,24 @@
 - **Known issue or follow-up needed**:
   - Condition 11 finding: `MASTER_PLAN.md` does not exist at repo root (only historical notes in `receipts/RECEIPTS_001.md`/`002.md`); not created unprompted.
   - Condition 12 finding: Gitignored local container files `debug.keystore`, `debug.keystore.base64`, `.env` (0 bytes), and `.build-outputs/app-debug.apk`, plus fallback `"android"`/`"androiddebugkey"` strings in `app/build.gradle.kts` (`lines 34-36`) remain on disk (covered by `.gitignore` for Git push, left untouched per system keystore/signingConfig rules; verify excluded from ZIP archive if exporting via ZIP).
+
+### Receipt 008-15
+- **Timestamp**: 2026-12-10
+- **Requested**:
+  - Complete the deferred RHVoice `:tts` process startup isolation so Android's dedicated TTS process does not initialize the keyboard's general application startup stack.
+- **Exact files touched**:
+  - `app/src/main/java/helium314/keyboard/latin/App.kt`
+  - `app/src/test/java/helium314/keyboard/tts/TtsIntegrationTest.kt`
+  - `BLUEPRINT.md`
+  - `receipts/RECEIPTS_008.md`
+- **What was changed**:
+  1. Changed `App.onCreate()` to resolve the process name once and return before all keyboard/general startup initialization for both `:voice` and `:tts`.
+  2. Preserved the existing `:voice` lightweight behavior and the main process's full startup path. The TTS service remains separately registered in the manifest and continues using its own context-based RHVoice storage, preferences, package state, diagnostics, and lazy engine manager.
+  3. Added regression assertions proving `:voice` and `:tts` skip keyboard-stack initialization, the main process does not, and an unknown process name fails open.
+  4. Updated the Phase 128 blueprint entry. No Autofill, manifest, package-import, native-engine, permission, or UI changes were made.
+- **Verification status**:
+  - Source-level dependency audit confirmed the service startup path uses Android `Context`, `TtsPaths`, `TtsPrefsStore`, `TtsPackageManager` read paths, `TtsDiagnostics`, and `RhVoiceEngineManager`; it does not require `Settings`, `SubtypeSettings`, `RichInputMethodManager`, or `Defaults` initialization.
+  - `TtsPackageManager` uses `LogCatcher` only in import/delete operations initiated by the main-process settings UI; the TTS service's readiness/voice-resolution read paths do not call those logging methods. TTS runtime diagnostics remain in the dedicated TTS diagnostic files.
+  - Automated verification is pending the GitHub Actions run for the new commit. No physical-device speech, memory, or process inspection has been performed.
+- **Deviation / follow-up**:
+  - None. Keep the PR draft and unmerged. On-device QA must confirm the service starts, reads imported packages/preferences, speaks on demand, stops/unloads, and does not start the IME stack in `:tts`.

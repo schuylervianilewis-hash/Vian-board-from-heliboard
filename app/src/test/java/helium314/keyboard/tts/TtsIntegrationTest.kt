@@ -70,6 +70,11 @@ class TtsIntegrationTest {
         assertFalse(App.isTtsWorkerProcessName("shura.keyboard:voice", "shura.keyboard"))
         assertFalse(App.isTtsWorkerProcessName("shura.keyboard", "shura.keyboard"))
         assertFalse(App.isTtsWorkerProcessName(null, "shura.keyboard"))
+        assertFalse(App.shouldInitializeKeyboardStack("shura.keyboard:tts", "shura.keyboard"))
+        assertFalse(App.shouldInitializeKeyboardStack("shura.keyboard:voice", "shura.keyboard"))
+        assertTrue(App.shouldInitializeKeyboardStack("shura.keyboard", "shura.keyboard"))
+        // Unknown process names fail open to preserve normal application startup.
+        assertTrue(App.shouldInitializeKeyboardStack(null, "shura.keyboard"))
     }
 
     @Test
