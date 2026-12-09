@@ -12,7 +12,7 @@ RHVOICE_INCLUDES := \
     $(RHVOICE_SRC)/third-party/utf8 \
     $(RHVOICE_SRC)/third-party/rapidxml \
     $(RHVOICE_HTS) \
-    $(RHVOICE_BOOST)
+    $(RHVOICE_BOOST_INCLUDES)
 
 RHVOICE_DEFINES := \
     -DANDROID \
