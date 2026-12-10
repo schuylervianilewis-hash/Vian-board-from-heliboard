@@ -1805,3 +1805,9 @@ Vianboard is a fully customizable, privacy-conscious offline Android keyboard ap
   - Preserved staged ZIP extraction, ZipSlip/path traversal rejection, entry and uncompressed-size limits, package validation, cross-process locking, atomic replacement, rollback, package-generation updates, and engine-unload signalling.
   - Generalized installed voice enumeration, preferred voice resolution, Android TTS Voice records, locale/country mapping, Settings import/remove/selection, and persisted default voice names. Legacy CLB/BDL aliases and settings remain supported.
   - Added integration coverage for importing an additional English model, package discovery, default selection/fallback, removal, and locale-aware Android TTS enumeration. CI/device verification is tracked in receipt 008-20; no real voice model has yet been imported or played on hardware as part of this change.
+
+
+- **Phase 133 refinement — metadata and Android TTS contract**:
+  - RHVoice voice.info does not guarantee a country field. Additional English voices without country metadata now use a language-only English Locale and a unique eng-<voice-id> system name; the importer no longer invents a US accent/region.
+  - Optional country metadata is normalized from ISO alpha-2 or alpha-3 when supplied. Android CHECK_TTS_DATA reports installed dynamic voices and only advertises the US language variant when a US-locale voice is actually installed.
+  - Updated TTS system activity to preserve CLB/BDL legacy unavailable-voice reporting without relying on enum entries.
