@@ -546,3 +546,28 @@
 - **Deviation / follow-up**:
   - No new Autofill feature was added. Save/update prompts, TOTP, AccessibilityService, and continuous scanning remain out of scope.
   - Device QA remains required for provider enablement, strict package/domain matching, primary and backup authentication, account selection, cancellation, lockout invalidation, 30-second expiry, process death, actual field filling, and API 24–25 manual fallback.
+
+
+### Receipt 008-19
+- **Timestamp**: 2026-12-10
+- **Requested**:
+  - Close the audit finding where changing Security Vault authentication credentials or settings could leave a previously issued 30-second Autofill authorization valid.
+- **Exact files touched**:
+  - `app/src/main/java/helium314/keyboard/security/VaultLockoutStore.kt`
+  - `app/src/main/java/helium314/keyboard/security/VaultSessionManager.kt`
+  - `app/src/test/java/helium314/keyboard/VaultLockoutTest.kt`
+  - `BLUEPRINT.md`
+  - `receipts/RECEIPTS_008.md`
+- **What changed**:
+  1. Added `VaultLockoutStore.invalidateAuthorization()`, which always increments the cross-process generation under the existing file lock, without resetting failed attempts or extending/clearing an active lockout.
+  2. Exposed the operation through `VaultSessionManager.invalidateAutofillAuthorization()`.
+  3. Wired revocation after master/Security Vault pattern saves and clearing, separate-pattern mode changes, primary/backup unlock-method changes, biometric/device-PIN enablement changes, and global/Security Vault gatekeeper changes.
+  4. Preserved fail-closed behavior: if the lockout state cannot be accessed, generation reads return the invalid sentinel and the Autofill authorization manager rejects the grant.
+  5. Added regression tests covering pattern changes, authentication method and gatekeeper changes, and preservation of failed-attempt counters.
+- **Verification status**:
+  - Source files and exact branch were inspected before editing.
+  - Changes were committed sequentially to `fix/rhvoice-native-build`; branch read-back and GitHub Actions verification are pending.
+  - No emulator or physical-device test has been performed. No device QA is claimed.
+- **Deviation / follow-up**:
+  - No change to the 30-second authorization duration or its process-wide scope.
+  - Keep PR #1 draft and unmerged. After CI passes, perform the physical-device Autofill checklist: provider enablement, app/site matching, primary and backup authentication, immediate grant invalidation after authentication-setting changes, cancellation, lockout, expiry, process death, and actual username/password filling.
