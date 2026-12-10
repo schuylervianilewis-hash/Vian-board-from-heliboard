@@ -142,6 +142,21 @@ class VaultLockoutTest {
     }
 
     @Test
+    fun authenticationSettingChangeIsBlockedWhenGrantRevocationCannotPersist() {
+        val lockFile = File(context.noBackupFilesDir, "security_vault_lockout.lock")
+        lockFile.deleteRecursively()
+        assertTrue(lockFile.mkdir())
+        try {
+            VaultSessionManager.setBiometricEnabled(context, true)
+            assertFalse(VaultSessionManager.isBiometricEnabled(context))
+            assertEquals(-1L, VaultSessionManager.getLockoutGeneration(context))
+        } finally {
+            lockFile.deleteRecursively()
+        }
+        assertTrue(VaultSessionManager.getLockoutGeneration(context) >= 0L)
+    }
+
+    @Test
     fun changingAuthenticationConfigurationDoesNotResetFailedAttemptCounter() {
         repeat(2) { assertFalse(VaultSessionManager.verifyPattern(context, wrongPattern)) }
         assertEquals(2, VaultSessionManager.getFailedAttemptCount(context))
