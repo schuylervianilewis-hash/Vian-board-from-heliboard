@@ -89,7 +89,10 @@ object TtsPrefsStore {
     }
 
     private fun normalize(config: TtsConfig): TtsConfig {
-        val voice = config.defaultVoiceName.trim().takeIf {
+        val rawVoice = config.defaultVoiceName.trim()
+        val legacyVoice = TtsVoiceOption.fromAnyName(rawVoice)?.rhvoiceName
+            ?.takeIf { it.equals("Clb", ignoreCase = true) || it.equals("Bdl", ignoreCase = true) }
+        val voice = legacyVoice ?: rawVoice.takeIf {
             it.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}"))
         } ?: TtsVoiceOption.CLB.rhvoiceName
         val rate = config.speechRate.takeIf { it.isFinite() } ?: 1.0f
