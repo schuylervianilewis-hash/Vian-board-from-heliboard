@@ -87,25 +87,27 @@ class VianboardTtsService : TextToSpeechService() {
             return TextToSpeech.LANG_MISSING_DATA
         }
         val normalizedCountry = normalizeCountry(country)
-        if (normalizedCountry.isEmpty()) {
-            return TextToSpeech.LANG_AVAILABLE
+        if (normalizedCountry.isEmpty()) return TextToSpeech.LANG_AVAILABLE
+        val countryVoices = summary.installedVoiceOptions.filter {
+            it.locale.isO3Country.equals(normalizedCountry, ignoreCase = true)
         }
-        if (normalizedCountry != "USA") {
-            return TextToSpeech.LANG_AVAILABLE
-        }
+        if (countryVoices.isEmpty()) return TextToSpeech.LANG_AVAILABLE
         val requestedVariant = variant?.trim()?.takeIf { it.isNotEmpty() }
         if (requestedVariant != null) {
-            val match = TtsVoiceOption.fromAnyName(requestedVariant)
-            if (match != null && match in summary.installedVoiceOptions) {
-                return TextToSpeech.LANG_COUNTRY_VAR_AVAILABLE
+            val match = countryVoices.any {
+                it.systemVoiceName.equals(requestedVariant, ignoreCase = true) ||
+                    it.rhvoiceName.equals(requestedVariant, ignoreCase = true) ||
+                    it.systemVoiceName.substringAfterLast('-').equals(requestedVariant, ignoreCase = true)
             }
+            if (match) return TextToSpeech.LANG_COUNTRY_VAR_AVAILABLE
         }
         return TextToSpeech.LANG_COUNTRY_AVAILABLE
     }
 
     override fun onGetLanguage(): Array<String> {
         val voice = TtsPackageManager.resolvePreferredVoice(applicationContext)
-        return arrayOf("eng", "USA", voice?.rhvoiceName?.lowercase(Locale.US) ?: "")
+        val country = voice?.locale?.isO3Country ?: "USA"
+        return arrayOf("eng", country, voice?.rhvoiceName?.lowercase(Locale.US) ?: "")
     }
 
     override fun onLoadLanguage(lang: String?, country: String?, variant: String?): Int {
@@ -118,7 +120,7 @@ class VianboardTtsService : TextToSpeechService() {
         return summary.installedVoiceOptions.map { option ->
             Voice(
                 option.systemVoiceName,
-                Locale.US,
+                option.locale,
                 Voice.QUALITY_NORMAL,
                 Voice.LATENCY_NORMAL,
                 false,
@@ -130,8 +132,11 @@ class VianboardTtsService : TextToSpeechService() {
     override fun onIsValidVoiceName(voiceName: String?): Int {
         val summary = TtsPackageManager.getInstalledSummary(applicationContext)
         if (!summary.isReady) return TextToSpeech.ERROR
-        val option = TtsVoiceOption.fromAnyName(voiceName) ?: return TextToSpeech.ERROR
-        return if (option in summary.installedVoiceOptions) TextToSpeech.SUCCESS else TextToSpeech.ERROR
+        val requested = voiceName?.trim()?.takeIf { it.isNotEmpty() } ?: return TextToSpeech.ERROR
+        return if (summary.installedVoiceOptions.any {
+            it.systemVoiceName.equals(requested, ignoreCase = true) ||
+                it.rhvoiceName.equals(requested, ignoreCase = true)
+        }) TextToSpeech.SUCCESS else TextToSpeech.ERROR
     }
 
     override fun onLoadVoice(voiceName: String?): Int {
@@ -140,7 +145,23 @@ class VianboardTtsService : TextToSpeechService() {
 
     override fun onGetDefaultVoiceNameFor(lang: String?, country: String?, variant: String?): String? {
         if (!isEnglishCode(lang)) return null
-        return TtsPackageManager.resolvePreferredVoice(applicationContext, variant)?.systemVoiceName
+        val options = TtsPackageManager.getInstalledSummary(applicationContext).installedVoiceOptions
+        val requestedCountry = normalizeCountry(country)
+        val countryOptions = if (requestedCountry.isEmpty()) options else options.filter {
+            it.locale.isO3Country.equals(requestedCountry, ignoreCase = true)
+        }
+        val requestedVariant = variant?.trim()?.takeIf { it.isNotEmpty() }
+        if (requestedVariant != null) {
+            countryOptions.firstOrNull {
+                it.systemVoiceName.equals(requestedVariant, ignoreCase = true) ||
+                    it.rhvoiceName.equals(requestedVariant, ignoreCase = true) ||
+                    it.systemVoiceName.substringAfterLast('-').equals(requestedVariant, ignoreCase = true)
+            }?.let { return it.systemVoiceName }
+        }
+        val preferred = TtsPackageManager.resolvePreferredVoice(applicationContext)
+        return countryOptions.firstOrNull {
+            it.rhvoiceName.equals(preferred?.rhvoiceName, ignoreCase = true)
+        }?.systemVoiceName ?: countryOptions.firstOrNull()?.systemVoiceName
     }
 
     override fun onStop() {
@@ -196,9 +217,12 @@ class VianboardTtsService : TextToSpeechService() {
     }
 
     private fun normalizeCountry(country: String?): String {
-        return when (val c = country?.trim()?.uppercase(Locale.US) ?: "") {
+        val normalized = country?.trim()?.uppercase(Locale.US) ?: return ""
+        return when (normalized) {
             "US", "USA" -> "USA"
-            else -> c
+            "GB", "GBR" -> "GBR"
+            "IN", "IND" -> "IND"
+            else -> normalized
         }
     }
 }
