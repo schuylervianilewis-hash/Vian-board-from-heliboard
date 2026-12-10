@@ -24,13 +24,16 @@ class CheckTtsDataActivity : Activity() {
 
         val builtInEnglishVoices = listOf(TtsVoiceOption.CLB, TtsVoiceOption.BDL)
         if (summary.isReady) {
-            available.add("eng-USA")
+            if (summary.installedVoiceOptions.any { it.locale.country.equals("US", ignoreCase = true) }) {
+                available.add("eng-USA")
+            }
             summary.installedVoiceOptions.forEach { available.add(it.systemVoiceName) }
             builtInEnglishVoices
                 .filterNot { known -> summary.installedVoiceOptions.any { it.rhvoiceName.equals(known.rhvoiceName, true) } }
                 .forEach { unavailable.add(it.systemVoiceName) }
         } else {
             unavailable.add("eng-USA")
+            summary.installedVoiceOptions.forEach { unavailable.add(it.systemVoiceName) }
             builtInEnglishVoices.forEach { unavailable.add(it.systemVoiceName) }
         }
 
