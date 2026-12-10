@@ -49,6 +49,19 @@ internal object VaultLockoutStore {
         }
     }
 
+    /**
+     * Revokes every outstanding process-local Autofill grant without changing
+     * the brute-force counter or an active lockout deadline.
+     *
+     * A failed state read/write returns false; callers must continue to fail closed.
+     */
+    fun invalidateAuthorization(context: Context): Boolean =
+        withLockedState(context, false) { state ->
+            val generation = state.long(KEY_LOCKOUT_GENERATION).coerceAtLeast(0L)
+            state.setProperty(KEY_LOCKOUT_GENERATION, (generation + 1L).toString())
+            true
+        }
+
     /** Returns true when this failure triggered or encountered an active lockout. */
     fun recordFailure(context: Context): Boolean =
         withLockedState(context, true) { state ->
