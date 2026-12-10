@@ -1533,15 +1533,15 @@ New dictionary:
     <!-- Text-to-Speech (RHVoice Offline Engine) -->
     <string name="tts_engine_name">VianBoard RHVoice TTS</string>
     <string name="tts_title">Text-to-Speech</string>
-    <string name="tts_summary">Offline RHVoice system TTS, English &amp; US voice ZIP import</string>
+    <string name="tts_summary">Offline RHVoice system TTS with importable English voice ZIP packages</string>
     <string name="tts_sample_phrase">VianBoard offline speech synthesis is ready.</string>
     <string name="tts_privacy_notice">Runs completely offline in an isolated :tts process. Voice data is imported locally from ZIP files with zero internet access or cloud telemetry.</string>
     <string name="tts_status_section_title">Engine Readiness</string>
     <string name="tts_status_ready">Ready for System TTS</string>
     <string name="tts_status_incomplete">Setup Incomplete</string>
     <string name="tts_status_not_configured">No Voice Data Installed</string>
-    <string name="tts_status_missing_english">Import the required English language ZIP and at least one voice (CLB default or BDL).</string>
-    <string name="tts_status_missing_voice">English language data is installed. Import CLB (female) or BDL (male) voice ZIP to activate speech.</string>
+    <string name="tts_status_missing_english">Import the required English language ZIP and at least one English voice package.</string>
+    <string name="tts_status_missing_voice">English language data is installed. Import any compatible English RHVoice voice ZIP to activate speech.</string>
     <string name="tts_status_ready_detail">Active voice: %1$s • Live engine state: %2$s</string>
     <string name="tts_packages_section_title">Offline Language &amp; Voice Packages</string>
     <string name="tts_packages_section_summary">Select downloaded RHVoice language and voice ZIP archives from device storage.</string>
@@ -1562,7 +1562,7 @@ New dictionary:
     <string name="tts_pkg_delete_confirm_title">Remove %1$s?</string>
     <string name="tts_pkg_delete_confirm_body">Deletes the extracted offline package from device storage and unloads the TTS engine.</string>
     <string name="tts_pkg_deleted">Removed %1$s</string>
-    <string name="tts_voice_section_title">Default US English Voice</string>
+    <string name="tts_voice_section_title">Default English Voice</string>
     <string name="tts_voice_section_summary">Used when Android clients request English speech without specifying a voice.</string>
     <string name="tts_speech_controls_title">Speech Tuning &amp; Memory Policy</string>
     <string name="tts_rate_label">Speech Rate: %1$.2fx</string>
@@ -1581,7 +1581,7 @@ New dictionary:
     <string name="tts_system_settings_btn">Open Android System TTS Settings</string>
     <string name="tts_system_settings_summary">Select \"VianBoard RHVoice TTS\" as your device preferred engine.</string>
     <string name="tts_system_settings_unavailable">Could not open system TTS settings on this device.</string>
-    <string name="tts_test_not_ready">Import English + CLB or BDL ZIP packages first.</string>
+    <string name="tts_test_not_ready">Import English language data and at least one English voice ZIP first.</string>
     <string name="tts_test_speaking">Speaking offline sample…</string>
     <string name="tts_test_failed">Test synthesis failed (%1$s)</string>
     <string name="tts_unloaded_toast">Unloaded native TTS engine</string>
