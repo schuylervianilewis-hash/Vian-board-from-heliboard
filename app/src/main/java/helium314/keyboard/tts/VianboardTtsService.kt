@@ -106,7 +106,7 @@ class VianboardTtsService : TextToSpeechService() {
 
     override fun onGetLanguage(): Array<String> {
         val voice = TtsPackageManager.resolvePreferredVoice(applicationContext)
-        val country = voice?.locale?.getISO3Country() ?: "USA"
+        val country = runCatching { voice?.locale?.getISO3Country() }.getOrNull().orEmpty()
         return arrayOf("eng", country, voice?.rhvoiceName?.lowercase(Locale.US) ?: "")
     }
 
@@ -147,8 +147,13 @@ class VianboardTtsService : TextToSpeechService() {
         if (!isEnglishCode(lang)) return null
         val options = TtsPackageManager.getInstalledSummary(applicationContext).installedVoiceOptions
         val requestedCountry = normalizeCountry(country)
-        val countryOptions = if (requestedCountry.isEmpty()) options else options.filter {
+        val exactCountryOptions = if (requestedCountry.isEmpty()) emptyList() else options.filter {
             it.locale.getISO3Country().equals(requestedCountry, ignoreCase = true)
+        }
+        val countryOptions = when {
+            requestedCountry.isEmpty() -> options
+            exactCountryOptions.isNotEmpty() -> exactCountryOptions
+            else -> options.filter { it.locale.country.isBlank() }
         }
         val requestedVariant = variant?.trim()?.takeIf { it.isNotEmpty() }
         if (requestedVariant != null) {
