@@ -1796,3 +1796,12 @@ Vianboard is a fully customizable, privacy-conscious offline Android keyboard ap
   - Authentication-setting changes are blocked before preference mutation if the cross-process generation cannot be durably advanced; subsequent generation reads also retain the existing fail-closed behavior. This prevents a failed invalidation write from leaving a previously issued grant usable.
   - Added regression coverage in `VaultLockoutTest.kt` for pattern changes, separate-pattern mode, primary/backup methods, biometric/device-PIN toggles, gatekeeper settings, and preserving failed-attempt counts.
   - Verification is tracked in receipt 008-19. Do not treat source edits as verified until the focused tests and GitHub Actions build complete. Physical-device Autofill QA remains required.
+
+
+- **2026-12-10 — Phase 133 (Generalized English RHVoice Voice Packages)**:
+  - Generalized voice package discovery from the fixed CLB/BDL pair to any RHVoice voice package whose voice.info identifies English and whose package contains the supported RHVoice voice data files.
+  - Kept the English language package separate and required. No non-English language data, voice models, network download path, or bundled APK voice assets were added.
+  - Added per-voice storage under the existing private RHVoice data directory. CLB and BDL retain their existing voices/clb and voices/bdl paths; additional voice IDs use validated lowercase package-name directories.
+  - Preserved staged ZIP extraction, ZipSlip/path traversal rejection, entry and uncompressed-size limits, package validation, cross-process locking, atomic replacement, rollback, package-generation updates, and engine-unload signalling.
+  - Generalized installed voice enumeration, preferred voice resolution, Android TTS Voice records, locale/country mapping, Settings import/remove/selection, and persisted default voice names. Legacy CLB/BDL aliases and settings remain supported.
+  - Added integration coverage for importing an additional English model, package discovery, default selection/fallback, removal, and locale-aware Android TTS enumeration. CI/device verification is tracked in receipt 008-20; no real voice model has yet been imported or played on hardware as part of this change.
