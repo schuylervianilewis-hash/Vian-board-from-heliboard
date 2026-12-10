@@ -1788,3 +1788,11 @@ Vianboard is a fully customizable, privacy-conscious offline Android keyboard ap
   - Changed lockout-generation read failures to return an invalid sentinel, so AutofillAuthorizationManager rejects grants when cross-process lockout state cannot be read instead of treating a fallback value as a valid generation.
   - Changed Autofill structure parsing to reject forms with multiple distinct candidate username or password fields rather than silently choosing the first field. Duplicate references to the same AutofillId are deduplicated.
   - Added focused parser ambiguity tests and included them in the existing GitHub Actions test command. Build/test/device verification remains pending; source edits alone are not considered verified.
+
+
+- **2026-12-10 — Phase 132 (Security Vault Authentication Changes Revoke Active Autofill Grants)**:
+  - Added an explicit cross-process authorization-generation increment in `VaultLockoutStore.invalidateAuthorization()`. Unlike brute-force reset, this operation always advances the generation and does not clear or modify the failed-attempt counter or active lockout deadline.
+  - Wired invalidation after successful changes to master/Security Vault patterns, separate-pattern mode, primary/backup unlock methods, biometric/device-PIN enablement, and global/Security Vault gatekeeper settings.
+  - If the cross-process state cannot be read or persisted, the operation reports failure and subsequent generation reads retain the existing fail-closed behavior; no fallback generation is accepted by Autofill.
+  - Added regression coverage in `VaultLockoutTest.kt` for pattern changes, separate-pattern mode, primary/backup methods, biometric/device-PIN toggles, gatekeeper settings, and preserving failed-attempt counts.
+  - Verification is tracked in receipt 008-19. Do not treat source edits as verified until the focused tests and GitHub Actions build complete. Physical-device Autofill QA remains required.
