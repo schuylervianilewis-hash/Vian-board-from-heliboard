@@ -92,6 +92,16 @@ object VaultSessionManager {
     fun invalidateAutofillAuthorization(context: Context): Boolean =
         VaultLockoutStore.invalidateAuthorization(context)
 
+    private fun revokeAutofillAuthorizationOrLog(context: Context): Boolean {
+        if (invalidateAutofillAuthorization(context)) return true
+        LogCatcher.log(
+            'E',
+            TAG,
+            "Authentication configuration change blocked because Autofill authorization could not be invalidated"
+        )
+        return false
+    }
+
     fun resetLockout(context: Context? = null) {
         if (context != null) VaultLockoutStore.reset(context)
     }
@@ -110,6 +120,7 @@ object VaultSessionManager {
     }
 
     fun setSeparatePatternsEnabled(context: Context, enabled: Boolean) {
+        if (!revokeAutofillAuthorizationOrLog(context)) return
         context.prefs().edit {
             putBoolean(PREF_SEPARATE_PATTERNS, enabled)
             if (!enabled) {
@@ -117,7 +128,6 @@ object VaultSessionManager {
                 remove(PREF_SECURITY_PATTERN_HASH)
             }
         }
-        invalidateAutofillAuthorization(context)
     }
 
     fun isGatekeeperEnabled(context: Context): Boolean {
@@ -125,10 +135,10 @@ object VaultSessionManager {
     }
 
     fun setGatekeeperEnabled(context: Context, enabled: Boolean) {
+        if (!revokeAutofillAuthorizationOrLog(context)) return
         context.prefs().edit {
             putBoolean(PREF_REQUIRE_GATEKEEPER, enabled)
         }
-        invalidateAutofillAuthorization(context)
     }
 
     fun isPrivacyVaultGatekeeperEnabled(context: Context): Boolean {
@@ -146,10 +156,10 @@ object VaultSessionManager {
     }
 
     fun setSecurityVaultGatekeeperEnabled(context: Context, enabled: Boolean) {
+        if (!revokeAutofillAuthorizationOrLog(context)) return
         context.prefs().edit {
             putBoolean(PREF_GATEKEEPER_SECURITY_VAULT, enabled)
         }
-        invalidateAutofillAuthorization(context)
     }
 
     fun isBlockScreenshotsEnabled(context: Context): Boolean {
@@ -171,10 +181,10 @@ object VaultSessionManager {
     }
 
     fun setBiometricEnabled(context: Context, enabled: Boolean) {
+        if (!revokeAutofillAuthorizationOrLog(context)) return
         context.prefs().edit {
             putBoolean(PREF_BIOMETRIC_ENABLED, enabled)
         }
-        invalidateAutofillAuthorization(context)
     }
 
     fun isDevicePinSupported(context: Context): Boolean {
@@ -187,10 +197,10 @@ object VaultSessionManager {
     }
 
     fun setPhonePinEnabled(context: Context, enabled: Boolean) {
+        if (!revokeAutofillAuthorizationOrLog(context)) return
         context.prefs().edit {
             putBoolean(PREF_PHONE_PIN_ENABLED, enabled)
         }
-        invalidateAutofillAuthorization(context)
     }
 
     fun getPrimaryUnlockMethod(context: Context): UnlockMethod {
@@ -205,6 +215,7 @@ object VaultSessionManager {
     }
 
     fun setPrimaryUnlockMethod(context: Context, method: UnlockMethod) {
+        if (!revokeAutofillAuthorizationOrLog(context)) return
         context.prefs().edit {
             putString(PREF_PRIMARY_UNLOCK_METHOD, method.id)
             if (method == UnlockMethod.BIOMETRIC) {
@@ -213,7 +224,6 @@ object VaultSessionManager {
                 putBoolean(PREF_PHONE_PIN_ENABLED, true)
             }
         }
-        invalidateAutofillAuthorization(context)
     }
 
     fun getBackupUnlockMethod(context: Context): UnlockMethod {
@@ -226,13 +236,13 @@ object VaultSessionManager {
     }
 
     fun setBackupUnlockMethod(context: Context, method: UnlockMethod) {
+        if (!revokeAutofillAuthorizationOrLog(context)) return
         context.prefs().edit {
             putString(PREF_BACKUP_UNLOCK_METHOD, method.id)
             if (method == UnlockMethod.DEVICE_PIN) {
                 putBoolean(PREF_PHONE_PIN_ENABLED, true)
             }
         }
-        invalidateAutofillAuthorization(context)
     }
 
     fun isSecurityPatternSet(context: Context): Boolean {
@@ -249,6 +259,7 @@ object VaultSessionManager {
             return false
         }
         try {
+            if (!revokeAutofillAuthorizationOrLog(context)) return false
             val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
             val hash = computePbkdf2Hash(pattern, salt)
 
@@ -257,7 +268,6 @@ object VaultSessionManager {
                 putString(PREF_SECURITY_PATTERN_HASH, HASH_PREFIX_PBKDF2 + hash.toHexString())
             }
             resetLockout(context)
-            invalidateAutofillAuthorization(context)
             LogCatcher.log('I', TAG, "saveSecurityPattern: Dedicated security vault pattern configured (PBKDF2-HMAC-SHA256)")
             return true
         } catch (t: Throwable) {
@@ -325,6 +335,7 @@ object VaultSessionManager {
             return false
         }
         try {
+            if (!revokeAutofillAuthorizationOrLog(context)) return false
             val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
             val hash = computePbkdf2Hash(pattern, salt)
 
@@ -333,7 +344,6 @@ object VaultSessionManager {
                 putString(PREF_PATTERN_HASH, HASH_PREFIX_PBKDF2 + hash.toHexString())
             }
             resetLockout(context)
-            invalidateAutofillAuthorization(context)
             LogCatcher.log('I', TAG, "savePattern: Master unlock pattern successfully configured (PBKDF2-HMAC-SHA256)")
             return true
         } catch (t: Throwable) {
@@ -396,12 +406,12 @@ object VaultSessionManager {
 
     /** Clears configured pattern and purges active sessions */
     fun clearPattern(context: Context) {
+        if (!revokeAutofillAuthorizationOrLog(context)) return
         context.prefs().edit {
             remove(PREF_PATTERN_SALT)
             remove(PREF_PATTERN_HASH)
         }
         resetLockout(context)
-        invalidateAutofillAuthorization(context)
         lockAll()
         LogCatcher.log('I', TAG, "clearPattern: Master pattern removed, all sessions purged")
     }
