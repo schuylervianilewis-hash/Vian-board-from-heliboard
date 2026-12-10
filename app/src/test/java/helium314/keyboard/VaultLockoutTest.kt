@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import helium314.keyboard.latin.database.VaultDao
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.security.VaultSessionManager
+import helium314.keyboard.security.autofill.AutofillAuthorizationManager
 import java.io.File
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -94,6 +95,70 @@ class VaultLockoutTest {
         assertEquals(initialGeneration + 1L, lockedGeneration)
         VaultSessionManager.startSettingsSession(context)
         assertEquals(lockedGeneration + 1L, VaultSessionManager.getLockoutGeneration(context))
+    }
+
+    @Test
+    fun authenticationCredentialChangesRevokeOutstandingAutofillGrants() {
+        assertAutofillGrantRevokedAfter {
+            assertTrue(VaultSessionManager.savePattern(context, listOf(0, 2, 4, 6, 8)))
+        }
+        assertAutofillGrantRevokedAfter {
+            assertTrue(VaultSessionManager.saveSecurityPattern(context, listOf(1, 3, 5, 7, 8)))
+        }
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.setSeparatePatternsEnabled(context, true)
+        }
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.clearPattern(context)
+        }
+    }
+
+    @Test
+    fun authenticationMethodAndGatekeeperChangesRevokeOutstandingAutofillGrants() {
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.setBiometricEnabled(context, true)
+        }
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.setPhonePinEnabled(context, true)
+        }
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.setPrimaryUnlockMethod(
+                context,
+                VaultSessionManager.UnlockMethod.BIOMETRIC
+            )
+        }
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.setBackupUnlockMethod(
+                context,
+                VaultSessionManager.UnlockMethod.DEVICE_PIN
+            )
+        }
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.setGatekeeperEnabled(context, false)
+        }
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.setSecurityVaultGatekeeperEnabled(context, false)
+        }
+    }
+
+    @Test
+    fun changingAuthenticationConfigurationDoesNotResetFailedAttemptCounter() {
+        repeat(2) { assertFalse(VaultSessionManager.verifyPattern(context, wrongPattern)) }
+        assertEquals(2, VaultSessionManager.getFailedAttemptCount(context))
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.setSecurityVaultGatekeeperEnabled(context, false)
+        }
+        assertEquals(2, VaultSessionManager.getFailedAttemptCount(context))
+    }
+
+    private fun assertAutofillGrantRevokedAfter(change: () -> Unit) {
+        val generation = VaultSessionManager.getLockoutGeneration(context)
+        assertTrue(AutofillAuthorizationManager.grant(generation))
+        assertTrue(AutofillAuthorizationManager.isAuthorized(generation))
+        change()
+        val updatedGeneration = VaultSessionManager.getLockoutGeneration(context)
+        assertTrue(updatedGeneration > generation)
+        assertFalse(AutofillAuthorizationManager.isAuthorized(updatedGeneration))
     }
 
     @Test
