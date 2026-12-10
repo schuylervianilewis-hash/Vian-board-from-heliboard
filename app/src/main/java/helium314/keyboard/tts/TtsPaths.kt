@@ -34,6 +34,17 @@ object TtsPaths {
     fun bdlVoiceDir(context: Context): File =
         File(dataDir(context), "voices/bdl")
 
+    fun voicesDir(context: Context): File =
+        File(dataDir(context), "voices").apply {
+            if (!exists() && !mkdirs()) throw IllegalStateException("Unable to create RHVoice voices directory")
+        }
+
+    fun voiceDir(context: Context, voiceName: String): File {
+        val id = voiceName.trim().lowercase(java.util.Locale.US)
+        require(id.matches(Regex("[a-z0-9][a-z0-9_-]{0,63}"))) { "Invalid RHVoice voice identifier" }
+        return File(voicesDir(context), id)
+    }
+
     fun configDir(context: Context): File =
         File(rootDir(context), "config")
 
