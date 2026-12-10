@@ -57,7 +57,7 @@ data class TtsVoiceOption(
 
         fun localeForIso3(country: String): Locale {
             val iso2 = Locale.getISOCountries().firstOrNull {
-                runCatching { Locale("", it).isO3Country.equals(country, ignoreCase = true) }.getOrDefault(false)
+                runCatching { Locale("", it).getISO3Country().equals(country, ignoreCase = true) }.getOrDefault(false)
             } ?: "US"
             return Locale.Builder().setLanguage("en").setRegion(iso2).build()
         }
