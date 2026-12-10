@@ -584,6 +584,7 @@
   - app/src/main/java/helium314/keyboard/tts/TtsPackageManager.kt
   - app/src/main/java/helium314/keyboard/tts/TtsPrefsStore.kt
   - app/src/main/java/helium314/keyboard/tts/VianboardTtsService.kt
+  - app/src/main/java/helium314/keyboard/tts/TtsSystemActivities.kt
   - app/src/main/java/helium314/keyboard/settings/screens/TextToSpeechScreen.kt
   - app/src/main/res/values/strings.xml
   - app/src/test/java/helium314/keyboard/tts/TtsIntegrationTest.kt
@@ -593,10 +594,10 @@
   1. Added a generic additional-English-voice package type while preserving the existing CLB and BDL package types and storage locations.
   2. Package validation now accepts a bounded safe voice identifier from voice.info instead of an allowlist of only CLB/BDL. It still requires language=English, valid voice data at the supported 16 kHz or 24 kHz sample-rate layouts, and the existing archive safety limits.
   3. Additional voices are stored independently below the existing RHVoice data/voices directory. Installed voice discovery scans and validates those individual package directories.
-  4. Voice options now derive Android TTS identifiers, locale/country, and display labels from package metadata. The service dynamically enumerates installed English voices and resolves requested/default voices by installed package identity.
+  4. Voice options derive Android TTS identifiers, optional locale/country, and display labels from package metadata. When country is absent from voice.info, the option uses a language-only English locale rather than assuming US English. The service dynamically enumerates installed English voices and resolves requested/default voices by installed package identity. Android CHECK_TTS_DATA reports dynamic installed voices and retains legacy CLB/BDL unavailable entries.
   5. Settings now exposes import, replace, remove, and default selection for additional English voice packages. The persisted default voice setting accepts a validated dynamic voice name while retaining legacy CLB/BDL canonicalization.
   6. Package replacement retains staging, cross-process lock, backup/rollback, generation bump, and native engine unload. No network permission or download code was added.
-  7. Added integration tests for importing a synthetic SLT package, retaining CLB compatibility, dynamic selection/fallback/removal, and an English voice with a non-US locale.
+  7. Added integration tests for importing a synthetic SLT package, retaining CLB compatibility, dynamic selection/fallback/removal, an English voice with a non-US locale, and an upstream-style voice.info without country metadata.
 - **Verification status**:
   - Changes are committed on fix/rhvoice-native-build, the head branch of existing draft PR #1; main is unchanged and PR #1 remains unmerged.
   - GitHub Actions for the final documentation commit must complete successfully before claiming CI verification. No local Gradle build or device test was performed by the assistant.
