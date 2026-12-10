@@ -1781,3 +1781,10 @@ Vianboard is a fully customizable, privacy-conscious offline Android keyboard ap
   - Password decryption uses the existing Android Keystore key through a no-key-generation path; missing/corrupt keys withhold the credential. Password buffers are zeroized after dataset construction where possible.
   - Phase one fills username/password login fields only. Save/update prompts, TOTP, AccessibilityService, and continuous background scanning remain out of scope. Android 7/API 24–25 retain manual Security Vault access because native Autofill is unavailable there.
   - Unit/CI and on-device checks are tracked in receipt 008-17; source changes alone do not count as device verification.
+
+
+- **2026-12-10 — Phase 131 (Autofill fail-closed and CI compatibility hardening)**:
+  - Replaced the unresolved SDK symbol for the Android Autofill authentication-result intent extra with its documented platform key (android.view.autofill.extra.AUTHENTICATION_RESULT); this preserves the API 26+ contract without changing compile SDK or dependencies.
+  - Changed lockout-generation read failures to return an invalid sentinel, so AutofillAuthorizationManager rejects grants when cross-process lockout state cannot be read instead of treating a fallback value as a valid generation.
+  - Changed Autofill structure parsing to reject forms with multiple distinct candidate username or password fields rather than silently choosing the first field. Duplicate references to the same AutofillId are deduplicated.
+  - Added focused parser ambiguity tests and included them in the existing GitHub Actions test command. Build/test/device verification remains pending; source edits alone are not considered verified.

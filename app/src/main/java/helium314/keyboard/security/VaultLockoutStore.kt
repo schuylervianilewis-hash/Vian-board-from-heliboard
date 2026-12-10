@@ -35,7 +35,7 @@ internal object VaultLockoutStore {
         }
 
     fun lockoutGeneration(context: Context): Long =
-        withLockedState(context, Long.MAX_VALUE, persistChanges = false) { state ->
+        withLockedState(context, -1L, persistChanges = false) { state ->
             state.long(KEY_LOCKOUT_GENERATION).coerceAtLeast(0L)
         }
 

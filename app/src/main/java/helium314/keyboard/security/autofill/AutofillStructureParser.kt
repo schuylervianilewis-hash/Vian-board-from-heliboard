@@ -14,8 +14,8 @@ internal object AutofillStructureParser {
     fun parse(structure:AssistStructure,ownPackage:String):AutofillTarget? {
         val pkg=structure.activityComponent?.packageName?.takeIf{it.isNotBlank()&&it!=ownPackage} ?: return null
         val domains=LinkedHashSet<String>()
-        var userId:AutofillId?=null
-        var passId:AutofillId?=null
+        val userIds=LinkedHashSet<AutofillId>()
+        val passIds=LinkedHashSet<AutofillId>()
         fun visit(node:AssistStructure.ViewNode) {
             node.webDomain?.trim()?.takeIf{it.isNotEmpty()}?.let{domains.add(it)}
             val id=node.autofillId
@@ -36,13 +36,16 @@ internal object AutofillStructureParser {
                 val username=hints.any{it==View.AUTOFILL_HINT_USERNAME||it==View.AUTOFILL_HINT_EMAIL_ADDRESS||it.contains("username")||it=="email"||it=="login"} ||
                     (cls==InputType.TYPE_CLASS_TEXT&&variation==InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS) ||
                     (hint.isNotBlank()&&USERNAME_REGEX.containsMatchIn(hint))
-                if(password&&passId==null) passId=id else if(username&&userId==null) userId=id
+                if(password) passIds.add(id) else if(username) userIds.add(id)
             }
             for(i in 0 until node.childCount) visit(node.getChildAt(i))
         }
         for(i in 0 until structure.windowNodeCount) visit(structure.getWindowNodeAt(i).rootViewNode)
-        if(domains.size>1||(userId==null&&passId==null)) return null
-        return AutofillTarget(pkg,domains.firstOrNull(),userId,passId)
+        if(domains.size>1 || hasAmbiguousFieldCandidates(userIds.size,passIds.size) || (userIds.isEmpty()&&passIds.isEmpty())) return null
+        return AutofillTarget(pkg,domains.firstOrNull(),userIds.singleOrNull(),passIds.singleOrNull())
     }
+    internal fun hasAmbiguousFieldCandidates(usernameCount:Int,passwordCount:Int):Boolean =
+        usernameCount>1 || passwordCount>1
+
     private val USERNAME_REGEX=Regex("\\b(user(name)?|e-?mail|login|account)\\b")
 }

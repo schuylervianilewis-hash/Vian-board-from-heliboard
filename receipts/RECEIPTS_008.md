@@ -521,3 +521,28 @@
 - **Deviation / follow-up**:
   - The cross-process lockout metadata change was added because a dedicated `:autofill` process would otherwise have a separate stale in-memory brute-force counter. A monotonic lockout generation is included so an active 30-second Autofill grant is invalidated when a new lockout begins or is explicitly reset.
   - Keep PR #1 draft and unmerged. On-device QA must verify enabling Vianboard under Android Settings → Passwords & accounts (Autofill service), app and website matches, primary and backup authentication methods, 30-second expiry, lockout invalidation, cancellation, process death, and API 24–25 manual fallback.
+
+
+### Receipt 008-18
+- **Timestamp**: 2026-12-10
+- **Requested**:
+  - Continue the Security Vault Autofill implementation, fix the observed Kotlin compilation failure, and close security-review gaps without expanding feature scope.
+- **Exact files touched**:
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillAuthActivity.kt`
+  - `app/src/main/java/helium314/keyboard/security/VaultLockoutStore.kt`
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillStructureParser.kt`
+  - `app/src/test/java/helium314/keyboard/security/autofill/AutofillStructureParserTest.kt` (new)
+  - `.github/workflows/build-apk.yml`
+  - `BLUEPRINT.md`
+  - `receipts/RECEIPTS_008.md`
+- **What was changed**:
+  1. Replaced the unresolved AutofillManager.EXTRA_AUTHENTICATION_RESULT SDK reference with the documented API 26+ platform intent-extra key. No SDK, dependency, or build-tool version was changed.
+  2. Changed cross-process lockout-generation read failure to return -1, which the Autofill authorization manager already rejects. This prevents an unavailable/corrupt lockout state from being mistaken for a valid authorization generation.
+  3. Changed the AssistStructure parser to collect distinct candidate Autofill IDs and fail closed when more than one username or password target exists. It no longer silently selects the first of multiple candidate fields.
+  4. Added parser ambiguity regression tests and wired the suite into the existing GitHub Actions unit-test task.
+- **Verification status**:
+  - Source changes are prepared for commit on fix/rhvoice-native-build, the head branch of draft PR #1. The PR targets main, so its existing pull-request workflow should run on the push.
+  - No successful build, test run, APK artifact, or device QA is claimed until GitHub Actions completes and its artifacts/results are inspected.
+- **Deviation / follow-up**:
+  - No new Autofill feature was added. Save/update prompts, TOTP, AccessibilityService, and continuous scanning remain out of scope.
+  - Device QA remains required for provider enablement, strict package/domain matching, primary and backup authentication, account selection, cancellation, lockout invalidation, 30-second expiry, process death, actual field filling, and API 24–25 manual fallback.
