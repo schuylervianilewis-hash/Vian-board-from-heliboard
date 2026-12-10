@@ -33,7 +33,10 @@ object TtsPrefsStore {
         }
 
     fun setDefaultVoice(context: Context, voice: TtsVoiceOption): TtsConfig =
-        update(context) { it.copy(defaultVoiceName = voice.rhvoiceName) }
+        setDefaultVoiceName(context, voice.rhvoiceName)
+
+    fun setDefaultVoiceName(context: Context, voiceName: String): TtsConfig =
+        update(context) { it.copy(defaultVoiceName = voiceName.trim()) }
 
     fun setSpeechRate(context: Context, rate: Float): TtsConfig =
         update(context) { it.copy(speechRate = rate) }
@@ -86,11 +89,13 @@ object TtsPrefsStore {
     }
 
     private fun normalize(config: TtsConfig): TtsConfig {
-        val voice = TtsVoiceOption.fromAnyName(config.defaultVoiceName) ?: TtsVoiceOption.CLB
+        val voice = config.defaultVoiceName.trim().takeIf {
+            it.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}"))
+        } ?: TtsVoiceOption.CLB.rhvoiceName
         val rate = config.speechRate.takeIf { it.isFinite() } ?: 1.0f
         val pitch = config.pitch.takeIf { it.isFinite() } ?: 1.0f
         return config.copy(
-            defaultVoiceName = voice.rhvoiceName,
+            defaultVoiceName = voice,
             speechRate = rate.coerceIn(0.5f, 2.5f),
             pitch = pitch.coerceIn(0.5f, 2.0f),
             idleUnloadSec = config.idleUnloadSec.coerceIn(0, 300),
