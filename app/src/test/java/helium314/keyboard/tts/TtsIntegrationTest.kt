@@ -223,6 +223,34 @@ class TtsIntegrationTest {
     }
 
     @Test
+    fun vianboardTtsService_doesNotInventCountryForStandardVoiceInfo() {
+        val englishZip = createZipBytes(
+            "language.info" to "name=English\nformat=4\nrevision=1\n",
+            "tok.fst" to "fst"
+        )
+        // Standard upstream voice.info files often omit country; the importer must not label these voices US.
+        val voiceZip = createZipBytes(
+            "voice.info" to "name=Evgeniy-Eng\nlanguage=English\ngender=male\nformat=4\nrevision=0\n",
+            "16000/voice.data" to "voice-data",
+            "16000/bpf.txt" to "voice-bpf"
+        )
+        assertTrue(TtsPackageManager.importFromStream(context, ByteArrayInputStream(englishZip)).isSuccess)
+        assertTrue(TtsPackageManager.importFromStream(context, ByteArrayInputStream(voiceZip), TtsPackageType.VOICE_OTHER).isSuccess)
+
+        val option = TtsPackageManager.getInstalledSummary(context).installedVoiceOptions.single()
+        assertEquals("eng-evgeniy-eng", option.systemVoiceName)
+        assertEquals("", option.locale.country)
+
+        val service = Robolectric.buildService(VianboardTtsService::class.java).create().get()
+        assertEquals(TextToSpeech.LANG_AVAILABLE, service.onIsLanguageAvailable("en", "US", null))
+        assertEquals(TextToSpeech.SUCCESS, service.onIsValidVoiceName("eng-evgeniy-eng"))
+        assertEquals("eng-evgeniy-eng", service.onGetDefaultVoiceNameFor("en", "US", null))
+        assertEquals("", service.onGetLanguage()[1])
+        assertTrue(service.onGetVoices().any { it.name == "eng-evgeniy-eng" && it.locale.country.isBlank() })
+        service.onDestroy()
+    }
+
+    @Test
     fun ttsPackageManager_rejectsZipSlipEmptyAndMismatchedArchives() {
         val traversalZip = createZipBytes(
             "../../evil.txt" to "pwned",
