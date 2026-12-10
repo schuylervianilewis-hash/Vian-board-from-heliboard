@@ -152,6 +152,77 @@ class TtsIntegrationTest {
     }
 
     @Test
+    fun ttsPackageManager_importsArbitraryEnglishVoiceAndPreservesLegacyVoices() {
+        val englishZip = createZipBytes(
+            "language.info" to "name=English\nformat=4\nrevision=1\n",
+            "tok.fst" to "fst"
+        )
+        val clbZip = createZipBytes(
+            "voice.info" to "name=Clb\nlanguage=English\ncountry=USA\ngender=female\nformat=4\nrevision=1\n",
+            "24000/voice.data" to "clb-data",
+            "24000/bpf.txt" to "clb-bpf"
+        )
+        val sltZip = createZipBytes(
+            "rhvoice-slt/voice.info" to "name=SLT\nlanguage=English\ncountry=USA\ngender=female\nformat=4\nrevision=7\n",
+            "rhvoice-slt/24000/voice.data" to "slt-data",
+            "rhvoice-slt/24000/bpf.txt" to "slt-bpf"
+        )
+        assertTrue(TtsPackageManager.importFromStream(context, ByteArrayInputStream(englishZip)).isSuccess)
+        assertTrue(TtsPackageManager.importFromStream(context, ByteArrayInputStream(clbZip), TtsPackageType.VOICE_CLB).isSuccess)
+
+        val imported = TtsPackageManager.importFromStream(
+            context,
+            ByteArrayInputStream(sltZip),
+            TtsPackageType.VOICE_OTHER
+        )
+        assertTrue(imported.isSuccess)
+        val slt = imported.getOrThrow()
+        assertEquals("SLT", slt.voiceName)
+        assertEquals("eng-USA-slt", slt.voiceOption?.systemVoiceName)
+        assertEquals("7", slt.dataRevision)
+        assertTrue(File(slt.path).isDirectory)
+
+        val summary = TtsPackageManager.getInstalledSummary(context)
+        assertTrue(summary.isReady)
+        assertEquals(listOf("Clb", "SLT"), summary.voices.map { it.voiceName }.sorted())
+        assertTrue(summary.installedVoiceOptions.any { it.rhvoiceName == "SLT" })
+
+        TtsPrefsStore.setDefaultVoiceName(context, "SLT")
+        assertEquals("SLT", TtsPackageManager.resolvePreferredVoice(context)?.rhvoiceName)
+        assertTrue(TtsPackageManager.deletePackage(context, slt))
+        assertEquals("Clb", TtsPrefsStore.read(context).defaultVoiceName)
+        assertEquals(listOf("Clb"), TtsPackageManager.getInstalledSummary(context).voices.map { it.voiceName })
+    }
+
+    @Test
+    fun vianboardTtsService_enumeratesEnglishVoicesUsingPackageLocaleMetadata() {
+        val englishZip = createZipBytes(
+            "language.info" to "name=English\nformat=4\nrevision=1\n",
+            "tok.fst" to "fst"
+        )
+        val clbZip = createZipBytes(
+            "voice.info" to "name=Clb\nlanguage=English\ncountry=USA\ngender=female\nformat=4\nrevision=1\n",
+            "24000/voice.data" to "clb-data",
+            "24000/bpf.txt" to "clb-bpf"
+        )
+        val alanZip = createZipBytes(
+            "voice.info" to "name=Alan\nlanguage=English\ncountry=GBR\ngender=male\nformat=4\nrevision=2\n",
+            "24000/voice.data" to "alan-data",
+            "24000/bpf.txt" to "alan-bpf"
+        )
+        assertTrue(TtsPackageManager.importFromStream(context, ByteArrayInputStream(englishZip)).isSuccess)
+        assertTrue(TtsPackageManager.importFromStream(context, ByteArrayInputStream(clbZip)).isSuccess)
+        assertTrue(TtsPackageManager.importFromStream(context, ByteArrayInputStream(alanZip), TtsPackageType.VOICE_OTHER).isSuccess)
+
+        val service = Robolectric.buildService(VianboardTtsService::class.java).create().get()
+        assertEquals(TextToSpeech.LANG_COUNTRY_AVAILABLE, service.onIsLanguageAvailable("en", "GB", null))
+        assertEquals(TextToSpeech.SUCCESS, service.onIsValidVoiceName("eng-GBR-alan"))
+        assertEquals("eng-GBR-alan", service.onGetDefaultVoiceNameFor("en", "GBR", null))
+        assertTrue(service.onGetVoices().any { it.name == "eng-GBR-alan" && it.locale.country == "GB" })
+        service.onDestroy()
+    }
+
+    @Test
     fun ttsPackageManager_rejectsZipSlipEmptyAndMismatchedArchives() {
         val traversalZip = createZipBytes(
             "../../evil.txt" to "pwned",
