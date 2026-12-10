@@ -27,6 +27,8 @@ data class TtsVoiceOption(
             country: String?,
             gender: String?
         ): TtsVoiceOption {
+            if (name.equals("Clb", ignoreCase = true)) return CLB
+            if (name.equals("Bdl", ignoreCase = true)) return BDL
             val normalizedCountry = country?.trim()?.uppercase(Locale.US)
                 ?.takeIf { it.matches(Regex("[A-Z]{3}")) } ?: "USA"
             val id = name.lowercase(Locale.US).replace(Regex("[^a-z0-9_-]"), "-")
