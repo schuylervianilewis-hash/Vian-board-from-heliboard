@@ -218,11 +218,9 @@ class VianboardTtsService : TextToSpeechService() {
 
     private fun normalizeCountry(country: String?): String {
         val normalized = country?.trim()?.uppercase(Locale.US) ?: return ""
-        return when (normalized) {
-            "US", "USA" -> "USA"
-            "GB", "GBR" -> "GBR"
-            "IN", "IND" -> "IND"
-            else -> normalized
+        if (normalized.length == 2) {
+            return runCatching { Locale("", normalized).getISO3Country() }.getOrDefault(normalized)
         }
+        return normalized
     }
 }
