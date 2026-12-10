@@ -7,18 +7,19 @@ data class TtsVoiceOption(
     val rhvoiceName: String,
     val systemVoiceName: String,
     val displayLabel: String,
-    val locale: Locale = Locale.US
+    val locale: Locale = Locale.ENGLISH
 ) {
     companion object {
-        val CLB = TtsVoiceOption("Clb", "eng-USA-clb", "CLB — US English (Female)")
-        val BDL = TtsVoiceOption("Bdl", "eng-USA-bdl", "BDL — US English (Male)")
+        val CLB = TtsVoiceOption("Clb", "eng-USA-clb", "CLB — US English (Female)", Locale.US)
+        val BDL = TtsVoiceOption("Bdl", "eng-USA-bdl", "BDL — US English (Male)", Locale.US)
 
+        /** Legacy aliases only. Arbitrary installed voices are created from their package metadata. */
         fun fromAnyName(value: String?): TtsVoiceOption? {
             val normalized = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
             return when (normalized.lowercase(Locale.US).replace('_', '-')) {
                 "clb", "eng-usa-clb", "en-us-clb", "english-us-clb" -> CLB
                 "bdl", "eng-usa-bdl", "en-us-bdl", "english-us-bdl" -> BDL
-                else -> create(normalized, "USA", null)
+                else -> null
             }
         }
 
@@ -29,38 +30,46 @@ data class TtsVoiceOption(
         ): TtsVoiceOption {
             if (name.equals("Clb", ignoreCase = true)) return CLB
             if (name.equals("Bdl", ignoreCase = true)) return BDL
-            val normalizedCountry = country?.trim()?.uppercase(Locale.US)
-                ?.takeIf { it.matches(Regex("[A-Z]{3}")) } ?: "USA"
+
+            // Standard RHVoice voice.info files commonly contain only name/language/gender.
+            // Do not invent a US locale for voices whose country is not declared.
+            val normalizedCountry = normalizeCountryCode(country)
+            val locale = normalizedCountry?.let(::localeForIso3) ?: Locale.ENGLISH
             val id = name.lowercase(Locale.US).replace(Regex("[^a-z0-9_-]"), "-")
                 .trim('-').ifBlank { "voice" }
-            val locale = localeForIso3(normalizedCountry)
+            val systemName = if (normalizedCountry == null) "eng-$id" else "eng-$normalizedCountry-$id"
             val genderLabel = when (gender?.trim()?.lowercase(Locale.US)) {
-                "female" -> "Female"
-                "male" -> "Male"
+                "female", "f" -> "Female"
+                "male", "m" -> "Male"
                 else -> null
             }
-            val region = when (normalizedCountry) {
-                "USA" -> "US"
-                "GBR" -> "UK"
-                "IND" -> "India"
-                else -> locale.displayCountry.ifBlank { normalizedCountry }
+            val regionLabel = when (normalizedCountry) {
+                "USA" -> "US English"
+                "GBR" -> "UK English"
+                "IND" -> "Indian English"
+                null -> "English"
+                else -> "${locale.displayCountry.ifBlank { normalizedCountry }} English"
             }
             val suffix = genderLabel?.let { " ($it)" } ?: ""
-            return TtsVoiceOption(
-                rhvoiceName = name,
-                systemVoiceName = "eng-$normalizedCountry-$id",
-                displayLabel = "$name — $region English$suffix",
-                locale = locale
-            )
+            return TtsVoiceOption(name, systemName, "$name — $regionLabel$suffix", locale)
         }
 
-        private fun create(name: String, country: String, gender: String?): TtsVoiceOption =
-            fromPackage(name, country, gender)
+        private fun normalizeCountryCode(value: String?): String? {
+            val raw = value?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotEmpty() } ?: return null
+            if (raw.matches(Regex("[A-Z]{3}"))) return raw
+            if (raw.matches(Regex("[A-Z]{2}"))) {
+                return runCatching { Locale("", raw).getISO3Country() }
+                    .getOrNull()
+                    ?.takeIf { it.matches(Regex("[A-Z]{3}")) }
+            }
+            return null
+        }
 
-        fun localeForIso3(country: String): Locale {
+        private fun localeForIso3(country: String): Locale {
             val iso2 = Locale.getISOCountries().firstOrNull {
-                runCatching { Locale("", it).getISO3Country().equals(country, ignoreCase = true) }.getOrDefault(false)
-            } ?: "US"
+                runCatching { Locale("", it).getISO3Country().equals(country, ignoreCase = true) }
+                    .getOrDefault(false)
+            } ?: return Locale.ENGLISH
             return Locale.Builder().setLanguage("en").setRegion(iso2).build()
         }
     }
