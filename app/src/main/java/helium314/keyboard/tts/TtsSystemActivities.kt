@@ -34,7 +34,9 @@ class CheckTtsDataActivity : Activity() {
         } else {
             unavailable.add("eng-USA")
             summary.installedVoiceOptions.forEach { unavailable.add(it.systemVoiceName) }
-            builtInEnglishVoices.forEach { unavailable.add(it.systemVoiceName) }
+            builtInEnglishVoices
+                .filterNot { known -> summary.installedVoiceOptions.any { it.rhvoiceName.equals(known.rhvoiceName, true) } }
+                .forEach { unavailable.add(it.systemVoiceName) }
         }
 
         val result = Intent().apply {
