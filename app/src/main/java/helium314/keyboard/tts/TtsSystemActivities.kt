@@ -22,15 +22,16 @@ class CheckTtsDataActivity : Activity() {
         val available = ArrayList<String>()
         val unavailable = ArrayList<String>()
 
+        val builtInEnglishVoices = listOf(TtsVoiceOption.CLB, TtsVoiceOption.BDL)
         if (summary.isReady) {
             available.add("eng-USA")
             summary.installedVoiceOptions.forEach { available.add(it.systemVoiceName) }
-            TtsVoiceOption.entries
-                .filterNot { it in summary.installedVoiceOptions }
+            builtInEnglishVoices
+                .filterNot { known -> summary.installedVoiceOptions.any { it.rhvoiceName.equals(known.rhvoiceName, true) } }
                 .forEach { unavailable.add(it.systemVoiceName) }
         } else {
             unavailable.add("eng-USA")
-            TtsVoiceOption.entries.forEach { unavailable.add(it.systemVoiceName) }
+            builtInEnglishVoices.forEach { unavailable.add(it.systemVoiceName) }
         }
 
         val result = Intent().apply {
