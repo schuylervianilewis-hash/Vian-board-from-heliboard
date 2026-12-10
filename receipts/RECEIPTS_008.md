@@ -562,7 +562,8 @@
   1. Added `VaultLockoutStore.invalidateAuthorization()`, which always increments the cross-process generation under the existing file lock, without resetting failed attempts or extending/clearing an active lockout.
   2. Exposed the operation through `VaultSessionManager.invalidateAutofillAuthorization()`.
   3. Wired revocation after master/Security Vault pattern saves and clearing, separate-pattern mode changes, primary/backup unlock-method changes, biometric/device-PIN enablement changes, and global/Security Vault gatekeeper changes.
-  4. Preserved fail-closed behavior: if the lockout state cannot be accessed, generation reads return the invalid sentinel and the Autofill authorization manager rejects the grant.
+  4. Made revocation a prerequisite for authentication-setting mutation. If the cross-process generation cannot be durably advanced, the setting/pattern change is blocked; subsequent generation reads also return the invalid sentinel and Autofill rejects the grant.
+  5. Added a regression test proving a biometric-setting change is blocked when the cross-process lock file cannot be acquired, and that the lockout state recovers after the simulated failure is removed.
   5. Added regression tests covering pattern changes, authentication method and gatekeeper changes, and preservation of failed-attempt counters.
 - **Verification status**:
   - Source files and exact branch were inspected before editing.
