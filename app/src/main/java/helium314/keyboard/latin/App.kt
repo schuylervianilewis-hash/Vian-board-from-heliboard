@@ -22,8 +22,15 @@ class App : Application() {
         super.onCreate()
         app = this
         appInstance = this
-        if (isVoiceWorkerProcess(this)) {
-            android.util.Log.i("App", "Initialized lightweight :voice worker process")
+        val processName = currentProcessName(this)
+        if (isAutofillWorkerProcessName(processName, packageName)) {
+            helium314.keyboard.latin.utils.LogCatcher.init(this)
+            android.util.Log.i("App", "Initialized lightweight :autofill provider process")
+            return
+        }
+        if (!shouldInitializeKeyboardStack(processName, packageName)) {
+            val workerName = if (isTtsWorkerProcessName(processName, packageName)) ":tts" else ":voice"
+            android.util.Log.i("App", "Initialized lightweight $workerName worker process")
             return
         }
         helium314.keyboard.latin.utils.LogCatcher.init(this)
@@ -44,9 +51,10 @@ class App : Application() {
                 val packageInfo = packageManager.getPackageInfo(packageName, 0)
                 @Suppress("DEPRECATION")
                 Log.i(
-                    "startup", "Starting ${applicationInfo.processName} version ${packageInfo.versionName} (${
-                        packageInfo.versionCode
-                    }) on Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
+                    "startup",
+                    "Starting " + applicationInfo.processName + " version " + packageInfo.versionName +
+                        " (" + packageInfo.versionCode + ") on Android " + Build.VERSION.RELEASE +
+                        " (SDK " + Build.VERSION.SDK_INT + ")"
                 )
             }.onFailure {
                 Log.w("startup", "Failed to log package startup info", it)
@@ -100,6 +108,37 @@ class App : Application() {
             if (processName.isNullOrBlank()) return false
             if (!packageName.isNullOrBlank() && processName == "$packageName:voice") return true
             return processName.endsWith(":voice")
+        }
+
+        // Detection helper only. The :tts startup lifecycle remains unchanged in this RHVoice repair.
+        @JvmStatic
+        fun isTtsWorkerProcess(context: android.content.Context): Boolean {
+            return isTtsWorkerProcessName(currentProcessName(context), context.packageName)
+        }
+
+        @JvmStatic
+        internal fun isTtsWorkerProcessName(processName: String?, packageName: String? = null): Boolean {
+            if (processName.isNullOrBlank()) return false
+            if (!packageName.isNullOrBlank() && processName == "$packageName:tts") return true
+            return processName.endsWith(":tts")
+        }
+
+        @JvmStatic
+        internal fun isAutofillWorkerProcessName(processName: String?, packageName: String? = null): Boolean {
+            if (processName.isNullOrBlank()) return false
+            if (!packageName.isNullOrBlank() && processName == "$packageName:autofill") return true
+            return processName.endsWith(":autofill")
+        }
+
+        /**
+         * Only the main application process may initialize the keyboard startup stack.
+         * Worker processes must stay lightweight and initialize their own dependencies.
+         */
+        @JvmStatic
+        internal fun shouldInitializeKeyboardStack(processName: String?, packageName: String? = null): Boolean {
+            return !isVoiceWorkerProcessName(processName, packageName) &&
+                !isTtsWorkerProcessName(processName, packageName) &&
+                !isAutofillWorkerProcessName(processName, packageName)
         }
     }
 }

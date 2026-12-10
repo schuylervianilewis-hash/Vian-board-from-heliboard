@@ -62,8 +62,8 @@ object VaultSessionManager {
     const val PRIVACY_SESSION_DURATION_MS = DEFAULT_PRIVACY_SESSION_DURATION_MS
     const val SECURITY_SESSION_DURATION_MS = DEFAULT_SECURITY_SESSION_DURATION_MS
 
-    private const val PREF_FAILED_ATTEMPTS = "pref_vault_failed_attempts"
-    private const val PREF_LOCKOUT_UNTIL_MS = "pref_vault_lockout_until_ms"
+    internal const val PREF_FAILED_ATTEMPTS = "pref_vault_failed_attempts"
+    internal const val PREF_LOCKOUT_UNTIL_MS = "pref_vault_lockout_until_ms"
 
     const val MAX_FAILED_ATTEMPTS = 5
     const val LOCKOUT_DURATION_MS = 30_000L // 30 seconds
@@ -77,79 +77,37 @@ object VaultSessionManager {
     @Volatile
     private var settingsSessionExpiryMs: Long = 0L
 
-    private val lockoutLock = Any()
-    private var cachedFailedAttempts: Int = -1
-    private var cachedLockoutUntilMs: Long = -1L
-
-    private fun ensureLockoutLoadedLocked(context: Context) {
-        if (cachedFailedAttempts < 0 || cachedLockoutUntilMs < 0L) {
-            val sp = context.prefs()
-            cachedFailedAttempts = sp.getInt(PREF_FAILED_ATTEMPTS, 0).coerceAtLeast(0)
-            cachedLockoutUntilMs = sp.getLong(PREF_LOCKOUT_UNTIL_MS, 0L).coerceAtLeast(0L)
-        }
-    }
-
-    private fun normalizeLockoutStateLocked(context: Context, nowMs: Long = System.currentTimeMillis()) {
-        ensureLockoutLoadedLocked(context)
-        if (cachedLockoutUntilMs > 0L) {
-            if (nowMs >= cachedLockoutUntilMs) {
-                // Cooldown expired: clear lockout and grant a fresh batch of attempts
-                cachedLockoutUntilMs = 0L
-                cachedFailedAttempts = 0
-                context.prefs().edit {
-                    remove(PREF_LOCKOUT_UNTIL_MS)
-                    remove(PREF_FAILED_ATTEMPTS)
-                }
-            } else if (cachedLockoutUntilMs - nowMs > LOCKOUT_DURATION_MS) {
-                // Clamp against backwards system clock adjustments
-                cachedLockoutUntilMs = nowMs + LOCKOUT_DURATION_MS
-                context.prefs().edit {
-                    putLong(PREF_LOCKOUT_UNTIL_MS, cachedLockoutUntilMs)
-                }
-            }
-        }
-    }
-
-    fun getLockoutRemainingMs(context: Context): Long = synchronized(lockoutLock) {
-        val now = System.currentTimeMillis()
-        normalizeLockoutStateLocked(context, now)
-        if (cachedLockoutUntilMs <= 0L) return 0L
-        return (cachedLockoutUntilMs - now).coerceIn(0L, LOCKOUT_DURATION_MS)
-    }
+    fun getLockoutRemainingMs(context: Context): Long = VaultLockoutStore.remainingMs(context)
 
     fun isLockedOut(context: Context): Boolean = getLockoutRemainingMs(context) > 0L
 
-    fun getFailedAttemptCount(context: Context): Int = synchronized(lockoutLock) {
-        normalizeLockoutStateLocked(context)
-        return cachedFailedAttempts
+    fun getFailedAttemptCount(context: Context): Int = VaultLockoutStore.failedAttempts(context)
+
+    fun getLockoutGeneration(context: Context): Long = VaultLockoutStore.lockoutGeneration(context)
+
+    /**
+     * Invalidates grants held by the isolated Autofill process whenever the
+     * Security Vault authentication configuration or credential changes.
+     */
+    fun invalidateAutofillAuthorization(context: Context): Boolean =
+        VaultLockoutStore.invalidateAuthorization(context)
+
+    private fun revokeAutofillAuthorizationOrLog(context: Context): Boolean {
+        if (invalidateAutofillAuthorization(context)) return true
+        LogCatcher.log(
+            'E',
+            TAG,
+            "Authentication configuration change blocked because Autofill authorization could not be invalidated"
+        )
+        return false
     }
 
-    fun resetLockout(context: Context? = null) = synchronized(lockoutLock) {
-        cachedFailedAttempts = 0
-        cachedLockoutUntilMs = 0L
-        context?.prefs()?.edit {
-            remove(PREF_FAILED_ATTEMPTS)
-            remove(PREF_LOCKOUT_UNTIL_MS)
-        }
+    fun resetLockout(context: Context? = null) {
+        if (context != null) VaultLockoutStore.reset(context)
     }
 
-    private fun recordFailedAttemptLocked(context: Context): Boolean = synchronized(lockoutLock) {
-        val now = System.currentTimeMillis()
-        normalizeLockoutStateLocked(context, now)
-        cachedFailedAttempts += 1
-        var triggeredLockout = false
-        if (cachedFailedAttempts >= MAX_FAILED_ATTEMPTS) {
-            cachedLockoutUntilMs = now + LOCKOUT_DURATION_MS
-            triggeredLockout = true
-        }
-        context.prefs().edit {
-            putInt(PREF_FAILED_ATTEMPTS, cachedFailedAttempts)
-            if (triggeredLockout) {
-                putLong(PREF_LOCKOUT_UNTIL_MS, cachedLockoutUntilMs)
-            }
-        }
-        return triggeredLockout
-    }
+    private fun recordFailedAttemptLocked(context: Context): Boolean =
+        VaultLockoutStore.recordFailure(context)
 
     /** Checks if a master pattern is currently configured */
     fun isPatternSet(context: Context): Boolean {
@@ -162,6 +120,7 @@ object VaultSessionManager {
     }
 
     fun setSeparatePatternsEnabled(context: Context, enabled: Boolean) {
+        if (!revokeAutofillAuthorizationOrLog(context)) return
         context.prefs().edit {
             putBoolean(PREF_SEPARATE_PATTERNS, enabled)
             if (!enabled) {
@@ -176,6 +135,7 @@ object VaultSessionManager {
     }
 
     fun setGatekeeperEnabled(context: Context, enabled: Boolean) {
+        if (!revokeAutofillAuthorizationOrLog(context)) return
         context.prefs().edit {
             putBoolean(PREF_REQUIRE_GATEKEEPER, enabled)
         }
@@ -196,6 +156,7 @@ object VaultSessionManager {
     }
 
     fun setSecurityVaultGatekeeperEnabled(context: Context, enabled: Boolean) {
+        if (!revokeAutofillAuthorizationOrLog(context)) return
         context.prefs().edit {
             putBoolean(PREF_GATEKEEPER_SECURITY_VAULT, enabled)
         }
@@ -220,6 +181,7 @@ object VaultSessionManager {
     }
 
     fun setBiometricEnabled(context: Context, enabled: Boolean) {
+        if (!revokeAutofillAuthorizationOrLog(context)) return
         context.prefs().edit {
             putBoolean(PREF_BIOMETRIC_ENABLED, enabled)
         }
@@ -235,6 +197,7 @@ object VaultSessionManager {
     }
 
     fun setPhonePinEnabled(context: Context, enabled: Boolean) {
+        if (!revokeAutofillAuthorizationOrLog(context)) return
         context.prefs().edit {
             putBoolean(PREF_PHONE_PIN_ENABLED, enabled)
         }
@@ -252,6 +215,7 @@ object VaultSessionManager {
     }
 
     fun setPrimaryUnlockMethod(context: Context, method: UnlockMethod) {
+        if (!revokeAutofillAuthorizationOrLog(context)) return
         context.prefs().edit {
             putString(PREF_PRIMARY_UNLOCK_METHOD, method.id)
             if (method == UnlockMethod.BIOMETRIC) {
@@ -272,6 +236,7 @@ object VaultSessionManager {
     }
 
     fun setBackupUnlockMethod(context: Context, method: UnlockMethod) {
+        if (!revokeAutofillAuthorizationOrLog(context)) return
         context.prefs().edit {
             putString(PREF_BACKUP_UNLOCK_METHOD, method.id)
             if (method == UnlockMethod.DEVICE_PIN) {
@@ -294,6 +259,7 @@ object VaultSessionManager {
             return false
         }
         try {
+            if (!revokeAutofillAuthorizationOrLog(context)) return false
             val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
             val hash = computePbkdf2Hash(pattern, salt)
 
@@ -369,6 +335,7 @@ object VaultSessionManager {
             return false
         }
         try {
+            if (!revokeAutofillAuthorizationOrLog(context)) return false
             val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
             val hash = computePbkdf2Hash(pattern, salt)
 
@@ -439,6 +406,7 @@ object VaultSessionManager {
 
     /** Clears configured pattern and purges active sessions */
     fun clearPattern(context: Context) {
+        if (!revokeAutofillAuthorizationOrLog(context)) return
         context.prefs().edit {
             remove(PREF_PATTERN_SALT)
             remove(PREF_PATTERN_HASH)

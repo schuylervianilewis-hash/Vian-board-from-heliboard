@@ -242,6 +242,47 @@ object VaultCryptoManager {
     }
 
     /**
+     * Autofill-only decryption path. Unlike decryptToCharArray(), this method
+     * refuses to generate a replacement key when the vault key is missing.
+     */
+    @Synchronized
+    fun decryptExistingToCharArray(encryptedBlob: ByteArray?): CharArray? {
+        if (encryptedBlob == null || encryptedBlob.size <= GCM_IV_LENGTH_BYTES + 16) return null
+        return try {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            if (!keyStore.containsAlias(KEY_ALIAS)) return null
+            val key = (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+                ?: return null
+            val iv = ByteArray(GCM_IV_LENGTH_BYTES)
+            val ciphertext = ByteArray(encryptedBlob.size - GCM_IV_LENGTH_BYTES)
+            ByteBuffer.wrap(encryptedBlob).apply {
+                get(iv)
+                get(ciphertext)
+            }
+            try {
+                val cipher = Cipher.getInstance(AES_TRANSFORMATION)
+                cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
+                val plaintext = cipher.doFinal(ciphertext)
+                try {
+                    val charBuffer = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(plaintext))
+                    try {
+                        CharArray(charBuffer.remaining()).also { charBuffer.get(it) }
+                    } finally {
+                        if (charBuffer.hasArray()) charBuffer.array().fill('\u0000')
+                    }
+                } finally {
+                    zeroize(plaintext)
+                }
+            } finally {
+                zeroize(ciphertext)
+            }
+        } catch (_: Throwable) {
+            LogCatcher.w(TAG, "Autofill password decryption failed; credential withheld")
+            null
+        }
+    }
+
+    /**
      * Memory hygiene: Securely zeroizes character arrays in memory.
      */
     fun zeroize(chars: CharArray?) {

@@ -1754,3 +1754,60 @@ Vianboard is a fully customizable, privacy-conscious offline Android keyboard ap
     - **Pre-Export Compliance Audit & Corrections (`TtsDiagnostics.kt`, `TtsPackageManager.kt`, `TtsIntegrationTest.kt`, `README.md`)**:
       - Audited all 12 pre-export RHVoice conditions. Fixed SAF URI scrubbing (`URI_SCRUB_REGEX` -> `<redacted-uri>`) in `TtsDiagnostics.kt` (`write`, `updateStatus`, non-raw-Throwable `android.util.Log` calls) and `TtsPackageManager.kt` (`importPackage`, `importFromStream`, `deletePackage`, `sanitizeFailureReason`), expanded `TtsIntegrationTest.kt` URI-redaction assertions, and documented Offline RHVoice TTS in `README.md` (noting `MASTER_PLAN.md` is absent in workspace and gitignored `debug.keystore`/`debug.keystore.base64`/`.env` remain untouched on local disk per environment constraints).
       - Re-verified **124/124** tests PASSED (`0` failures, `0` errors, `0` skipped) across **20 suites**, `./gradlew :app:assembleMinifiedDebug :app:lintVitalMinifiedDebug --no-daemon --console=plain`, and `compile_applet` (`BUILD SUCCESSFUL`).
+
+- **2026-12-10 — Phase 128 follow-up (complete `:tts` Application startup isolation)**:
+  - Corrected the Phase 127 startup-isolation gap found during fork verification: the manifest already launched `VianboardTtsService` in `:tts`, but the checked-in `App.onCreate()` only short-circuited `:voice`.
+  - `App.onCreate()` now resolves the process name once and returns before `LogCatcher`, DebugFlags, FoldableUtils, Settings, SubtypeSettings, background layout cleanup, `RichInputMethodManager`, version migration, toolbar preference migration, pinned-clip transfer, and dynamic defaults whenever the process is either `:voice` or `:tts`.
+  - The `:tts` process keeps only the `Application` instance references and Android base `Application` lifecycle; `VianboardTtsService` initializes its own RHVoice manager on service creation, while the native engine remains lazy until the first synthesis request. TTS storage/config, preferences, package-generation state, and diagnostics remain on the existing device-protected, file-backed cross-process paths.
+  - Added assertions to `TtsIntegrationTest.app_identifiesTtsWorkerProcessNameSafely()` proving both worker names skip keyboard-stack initialization, the main process initializes normally, and an unknown/null process name fails open rather than disabling the keyboard.
+  - Scope unchanged: no Autofill changes, no `:voice` behavior changes, no synthesis/native lifecycle changes, and no permission or package-import policy changes. Robolectric/CI and device validation are tracked separately; this phase is not considered device-verified until exercised on hardware.
+
+
+- **2026-12-10 — Phase 129 (Audio settings navigation grouping)**:
+  - Added an Audio landing page to the main Settings screen and moved the Voice Input and Text-to-Speech entries beneath it.
+  - The Audio page routes to the existing Voice Input and Text-to-Speech screens; their settings, model/package import flows, and engine lifecycles remain independent.
+  - Preserved the Android TTS engine settings entry point: `TtsSettingsActivity` continues to start directly at `SettingsDestination.TextToSpeech`, not at the Audio landing page.
+  - No changes to Whisper/RHVoice services, native code, process isolation, package storage, permissions, or Autofill.
+  - Build/CI and device navigation QA are tracked separately; source edits alone are not considered runtime verification.
+
+
+- **2026-12-10 — Phase 130 (Android Autofill provider backed by Security Vault)**:
+  - Registered a native Android Autofill service for API 26+ and placed both the service and its authentication hand-off activity in a dedicated `:autofill` process. That process skips keyboard, Settings, subtype, and IME startup initialization; Log Keeper remains available for sanitized diagnostics.
+  - Autofill reads the existing Security Vault SQLite database through a read-only connection under `noBackupFilesDir`. It does not create a database, change the schema, write credential records, or load TOTP, notes, or attachments.
+  - App matching is exact, case-sensitive package-name matching. Website matching uses normalized hosts with a dot-boundary subdomain rule; ambiguous package-shaped bare bindings and known public/multi-tenant suffixes are rejected. Entry titles and field hints are never authorization evidence. Ambiguous multi-domain form structures fail closed. Explicit new-password/confirmation fields are not treated as login-password targets.
+  - Suggestions expose only the saved entry title and username. Selecting an account requires the configured Security Vault primary authentication method (with its configured backup method); the Autofill activity does not start or extend the normal Security Vault session. Pattern entry retains the existing default stealth rendering (no visible path or selected nodes).
+  - A process-local 30-second Autofill authorization begins only after successful authentication. It is bound to a cross-process lockout generation, so a new pattern lockout or an explicit lockout reset invalidates an already-issued Autofill grant. Expiry, explicit cancellation, or process death also clears the grant.
+  - The lockout counter, deadline, and generation live in a private cross-process file under `noBackupFilesDir`; legacy preference values are migrated/mirrored. The file contains no credentials. File-lock/read failures fail closed.
+  - Password decryption uses the existing Android Keystore key through a no-key-generation path; missing/corrupt keys withhold the credential. Password buffers are zeroized after dataset construction where possible.
+  - Phase one fills username/password login fields only. Save/update prompts, TOTP, AccessibilityService, and continuous background scanning remain out of scope. Android 7/API 24–25 retain manual Security Vault access because native Autofill is unavailable there.
+  - Unit/CI and on-device checks are tracked in receipt 008-17; source changes alone do not count as device verification.
+
+
+- **2026-12-10 — Phase 131 (Autofill fail-closed and CI compatibility hardening)**:
+  - Replaced the unresolved SDK symbol for the Android Autofill authentication-result intent extra with its documented platform key (android.view.autofill.extra.AUTHENTICATION_RESULT); this preserves the API 26+ contract without changing compile SDK or dependencies.
+  - Changed lockout-generation read failures to return an invalid sentinel, so AutofillAuthorizationManager rejects grants when cross-process lockout state cannot be read instead of treating a fallback value as a valid generation.
+  - Changed Autofill structure parsing to reject forms with multiple distinct candidate username or password fields rather than silently choosing the first field. Duplicate references to the same AutofillId are deduplicated.
+  - Added focused parser ambiguity tests and included them in the existing GitHub Actions test command. Build/test/device verification remains pending; source edits alone are not considered verified.
+
+
+- **2026-12-10 — Phase 132 (Security Vault Authentication Changes Revoke Active Autofill Grants)**:
+  - Added an explicit cross-process authorization-generation increment in `VaultLockoutStore.invalidateAuthorization()`. Unlike brute-force reset, this operation always advances the generation and does not clear or modify the failed-attempt counter or active lockout deadline.
+  - Wired invalidation after successful changes to master/Security Vault patterns, separate-pattern mode, primary/backup unlock methods, biometric/device-PIN enablement, and global/Security Vault gatekeeper settings.
+  - Authentication-setting changes are blocked before preference mutation if the cross-process generation cannot be durably advanced; subsequent generation reads also retain the existing fail-closed behavior. This prevents a failed invalidation write from leaving a previously issued grant usable.
+  - Added regression coverage in `VaultLockoutTest.kt` for pattern changes, separate-pattern mode, primary/backup methods, biometric/device-PIN toggles, gatekeeper settings, and preserving failed-attempt counts.
+  - Verification is tracked in receipt 008-19. Do not treat source edits as verified until the focused tests and GitHub Actions build complete. Physical-device Autofill QA remains required.
+
+
+- **2026-12-10 — Phase 133 (Generalized English RHVoice Voice Packages)**:
+  - Generalized voice package discovery from the fixed CLB/BDL pair to any RHVoice voice package whose voice.info identifies English and whose package contains the supported RHVoice voice data files.
+  - Kept the English language package separate and required. No non-English language data, voice models, network download path, or bundled APK voice assets were added.
+  - Added per-voice storage under the existing private RHVoice data directory. CLB and BDL retain their existing voices/clb and voices/bdl paths; additional voice IDs use validated lowercase package-name directories.
+  - Preserved staged ZIP extraction, ZipSlip/path traversal rejection, entry and uncompressed-size limits, package validation, cross-process locking, atomic replacement, rollback, package-generation updates, and engine-unload signalling.
+  - Generalized installed voice enumeration, preferred voice resolution, Android TTS Voice records, locale/country mapping, Settings import/remove/selection, and persisted default voice names. Legacy CLB/BDL aliases and settings remain supported.
+  - Added integration coverage for importing an additional English model, package discovery, default selection/fallback, removal, and locale-aware Android TTS enumeration. CI/device verification is tracked in receipt 008-20; no real voice model has yet been imported or played on hardware as part of this change.
+
+
+- **Phase 133 refinement — metadata and Android TTS contract**:
+  - RHVoice voice.info does not guarantee a country field. Additional English voices without country metadata now use a language-only English Locale and a unique eng-<voice-id> system name; the importer no longer invents a US accent/region.
+  - Optional country metadata is normalized from ISO alpha-2 or alpha-3 when supplied. Android CHECK_TTS_DATA reports installed dynamic voices and only advertises the US language variant when a US-locale voice is actually installed.
+  - Updated TTS system activity to preserve CLB/BDL legacy unavailable-voice reporting without relying on enum entries.

@@ -137,3 +137,7 @@ include $(BUILD_SHARED_LIBRARY)
 #################### Unit test on target environment
 #include $(LOCAL_PATH)/TargetUnitTests.mk
 
+
+
+# Native RHVoice TTS engine (pinned upstream source + app-specific JNI bridge)
+include $(LOCAL_PATH)/rhvoice/Android.mk
