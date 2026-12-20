@@ -39,7 +39,7 @@ object VaultCryptoManager {
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             keyStore.containsAlias(KEY_ALIAS)
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "isKeyInitialized check error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault key-state check failed")
             false
         }
     }
@@ -143,7 +143,7 @@ object VaultCryptoManager {
         return try {
             decrypt(encryptedBlob)
         } catch (t: Throwable) {
-            LogCatcher.w(TAG, "AES-GCM decryption failed (key mismatch or corrupted payload): ${t.message}")
+            LogCatcher.w(TAG, "Vault secret decryption failed; secret withheld")
             null
         }
     }
@@ -174,7 +174,7 @@ object VaultCryptoManager {
                 zeroize(decryptedBytes)
             }
         } catch (t: Throwable) {
-            LogCatcher.w(TAG, "decryptToString failed (key mismatch or invalid tag): ${t.message}")
+            LogCatcher.w(TAG, "Vault string decryption failed; secret withheld")
             null
         }
     }
@@ -208,7 +208,7 @@ object VaultCryptoManager {
         return try {
             encryptStringToBase64(rawJson)
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "packCustomFieldsJson encryption error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault custom-field encryption failed")
             null
         }
     }
@@ -249,7 +249,7 @@ object VaultCryptoManager {
                 zeroize(decryptedBytes)
             }
         } catch (t: Throwable) {
-            LogCatcher.w(TAG, "decryptToCharArray failed (key mismatch or invalid tag): ${t.message}")
+            LogCatcher.w(TAG, "Vault character-buffer decryption failed; secret withheld")
             null
         }
     }
@@ -328,7 +328,7 @@ object VaultCryptoManager {
                 false
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "deleteKey error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault hardware-key deletion failed")
             false
         }
     }
