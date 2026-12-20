@@ -72,7 +72,9 @@ class SecurityVaultDao private constructor(
                 success = if (updatedRows > 0) {
                     true
                 } else {
-                    insert(SecurityVaultDatabase.TABLE_GROUPS, null, cv) != -1L
+                    if (insert(SecurityVaultDatabase.TABLE_GROUPS, null, cv) == -1L) {
+                        throw IllegalStateException("Vault group replacement insert failed")
+                    } != -1L
                 }
             }
             if (success) notifyDataChanged()
@@ -491,7 +493,9 @@ class SecurityVaultDao private constructor(
                 success = if (updatedRows > 0) {
                     true
                 } else {
-                    insert(SecurityVaultDatabase.TABLE_ENTRIES, null, cv) != -1L
+                    if (insert(SecurityVaultDatabase.TABLE_ENTRIES, null, cv) == -1L) {
+                        throw IllegalStateException("Vault entry replacement insert failed")
+                    } != -1L
                 }
             }
             if (success) notifyDataChanged()
@@ -931,7 +935,9 @@ class SecurityVaultDao private constructor(
                         put(SecurityVaultDatabase.COLUMN_ATTACHMENT_MIME_TYPE, a.mimeType)
                         put(SecurityVaultDatabase.COLUMN_ATTACHMENT_DATA_BLOB, storedBlob)
                     }
-                    insert(SecurityVaultDatabase.TABLE_ATTACHMENTS, null, cv)
+                    if (insert(SecurityVaultDatabase.TABLE_ATTACHMENTS, null, cv) == -1L) {
+                        throw IllegalStateException("Vault attachment replacement insert failed")
+                    }
                 }
 
                 // Keep bookmarks for UUIDs still present in the imported KDBX; prune orphaned ones.
