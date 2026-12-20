@@ -260,6 +260,13 @@ class SecurityVaultManagementTest {
         assertTrue(dao.isRecoveryRequired())
         assertTrue(dao.getAllGroupsResult() is VaultReadResult.Failure)
         assertTrue(dao.getAllEntriesResult() is VaultReadResult.Failure)
+
+        // Opening the newly created empty database must not erase the recovery-required state.
+        assertEquals(0, dao.getEntryCountOrThrow())
+        SecurityVaultDao.resetInstance()
+        dao = SecurityVaultDao.getInstance(context)
+        assertTrue(dao.isRecoveryRequired())
+        assertTrue(dao.getAllEntriesResult() is VaultReadResult.Failure)
     }
 
     @Test

@@ -23,12 +23,14 @@ class SecurityVaultDatabase private constructor(
     fun isRecoveryRequired(): Boolean = recoveryRequiredAfterMissingDb
 
     fun markRecovered() {
-        recoveryRequiredAfterMissingDb = false
         runCatching {
+            File(appContext.noBackupFilesDir, RECOVERY_REQUIRED_MARKER_NAME).delete()
             File(appContext.noBackupFilesDir, INITIALIZED_MARKER_NAME).writeText("initialized")
         }.onFailure {
-            LogCatcher.log('W', TAG, "Could not update Security Vault initialization marker: ${it.message}")
+            LogCatcher.log('W', TAG, "Could not update Security Vault recovery markers: ${it.message}")
         }
+        recoveryRequiredAfterMissingDb =
+            File(appContext.noBackupFilesDir, RECOVERY_REQUIRED_MARKER_NAME).exists()
     }
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -77,6 +79,7 @@ class SecurityVaultDatabase private constructor(
     companion object {
         private const val TAG = "SecurityVaultDatabase"
         private const val INITIALIZED_MARKER_NAME = "security_vault_initialized.marker"
+        private const val RECOVERY_REQUIRED_MARKER_NAME = "security_vault_recovery_required.marker"
         const val DATABASE_NAME = "security_vault.db"
         const val DATABASE_VERSION = 3
 
@@ -185,11 +188,15 @@ class SecurityVaultDatabase private constructor(
                     }
                     val dbFile = File(noBackupDir, DATABASE_NAME)
                     val wasPreviouslyInitialized = File(noBackupDir, INITIALIZED_MARKER_NAME).exists()
+                    val recoveryMarker = File(noBackupDir, RECOVERY_REQUIRED_MARKER_NAME)
                     val missingPreviouslyInitializedDb = wasPreviouslyInitialized && !dbFile.exists()
+                    if (missingPreviouslyInitializedDb && !recoveryMarker.exists()) {
+                        runCatching { recoveryMarker.writeText("recovery-required") }
+                    }
                     SecurityVaultDatabase(
                         context.applicationContext,
                         dbFile.absolutePath,
-                        missingPreviouslyInitializedDb
+                        recoveryMarker.exists()
                     ).also {
                         instance = it
                     }
