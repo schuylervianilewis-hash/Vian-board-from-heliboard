@@ -865,7 +865,10 @@ class SecurityVaultDao private constructor(
             val existingGroups = preflightDb.rawQuery(
                 "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_GROUPS}", null
             ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
-            val hasExistingContent = existingEntries > 0 || existingGroups > 0
+            val existingAttachments = preflightDb.rawQuery(
+                "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_ATTACHMENTS}", null
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+            val hasExistingContent = existingEntries > 0 || existingGroups > 0 || existingAttachments > 0
             if (!allowReplaceExisting && hasExistingContent) {
                 throw IllegalStateException("Replacing a populated Security Vault requires explicit confirmation")
             }
@@ -882,7 +885,10 @@ class SecurityVaultDao private constructor(
                 val transactionGroups = rawQuery(
                     "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_GROUPS}", null
                 ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
-                if (!allowReplaceExisting && (transactionEntries > 0 || transactionGroups > 0)) {
+                val transactionAttachments = rawQuery(
+                    "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_ATTACHMENTS}", null
+                ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+                if (!allowReplaceExisting && (transactionEntries > 0 || transactionGroups > 0 || transactionAttachments > 0)) {
                     throw IllegalStateException("Replacing a populated Security Vault requires explicit confirmation")
                 }
 
