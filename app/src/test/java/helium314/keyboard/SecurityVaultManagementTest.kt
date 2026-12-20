@@ -220,6 +220,26 @@ class SecurityVaultManagementTest {
     }
 
     @Test
+    fun bookmarksAreAppLocalAndPreserveOnlyMatchingKdbxEntryUuids() {
+        val root = dao.ensureRootGroup()
+        val first = VaultEntryEntity("bookmark-1", root.groupUuid, "First")
+        val second = VaultEntryEntity("bookmark-2", root.groupUuid, "Second")
+        assertTrue(dao.insertOrUpdateEntry(first))
+        assertTrue(dao.insertOrUpdateEntry(second))
+        assertTrue(dao.setEntryBookmarked(first.entryUuid, true))
+        assertTrue(dao.setEntryBookmarked(second.entryUuid, true))
+        assertEquals(setOf("bookmark-1", "bookmark-2"), dao.getBookmarkedEntryUuids())
+
+        // KDBX replacement is keyed by entry UUID. Matching bookmarks survive; orphaned ones are pruned.
+        val importedFirst = first.copy(title = "First imported")
+        val importedThird = VaultEntryEntity("bookmark-3", root.groupUuid, "Third")
+        assertTrue(dao.replaceAllWith(listOf(root), listOf(importedFirst, importedThird), emptyList()))
+        assertEquals(setOf("bookmark-1"), dao.getBookmarkedEntryUuids())
+        assertEquals("First imported", dao.getEntry("bookmark-1")?.title)
+        assertNotNull(dao.getEntry("bookmark-3"))
+    }
+
+    @Test
     fun vaultComposeUiDrawables_areAllVectorOrBitmapForPainterResource() {
         // Guard against RotateDrawable/LayerDrawable regressions in Compose painterResource(...)
         val rotateDrawable = ContextCompat.getDrawable(context, R.drawable.ic_arrow_right_rounded)

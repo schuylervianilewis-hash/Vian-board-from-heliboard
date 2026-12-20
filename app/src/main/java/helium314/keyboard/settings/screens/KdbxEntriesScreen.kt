@@ -105,6 +105,7 @@ fun KdbxEntriesScreen(
 
     var groups by remember { mutableStateOf<List<VaultGroupEntity>>(emptyList()) }
     var entries by remember { mutableStateOf<List<VaultEntryEntity>>(emptyList()) }
+    var bookmarkedEntryUuids by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     var currentGroupUuid by rememberSaveable { mutableStateOf<String?>(null) }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
@@ -129,6 +130,20 @@ fun KdbxEntriesScreen(
     fun reloadData() {
         groups = dao.getAllGroups()
         entries = dao.getAllEntries()
+        bookmarkedEntryUuids = dao.getBookmarkedEntryUuids()
+    }
+
+    fun toggleBookmark(entryUuid: String) {
+        val currentlyBookmarked = entryUuid in bookmarkedEntryUuids
+        if (dao.setEntryBookmarked(entryUuid, !currentlyBookmarked)) {
+            bookmarkedEntryUuids = if (currentlyBookmarked) {
+                bookmarkedEntryUuids - entryUuid
+            } else {
+                bookmarkedEntryUuids + entryUuid
+            }
+        } else {
+            Toast.makeText(context, "Could not update favorite", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun clearSelection() {
@@ -499,6 +514,8 @@ fun KdbxEntriesScreen(
                                 folderPathBadge = pathBadge,
                                 isSelectionMode = isSelectionMode,
                                 isSelected = isSelected,
+                                isBookmarked = entry.entryUuid in bookmarkedEntryUuids,
+                                onToggleBookmark = { toggleBookmark(entry.entryUuid) },
                                 onClick = {
                                     if (isSelectionMode) {
                                         toggleEntrySelection(entry.entryUuid)

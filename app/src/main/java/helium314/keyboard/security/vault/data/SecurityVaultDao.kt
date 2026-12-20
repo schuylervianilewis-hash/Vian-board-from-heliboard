@@ -644,6 +644,53 @@ class SecurityVaultDao private constructor(
         return 0
     }
 
+    /** Returns app-only bookmarks keyed by the stable KDBX entry UUID. */
+    fun getBookmarkedEntryUuids(): Set<String> = synchronized(this) {
+        val result = LinkedHashSet<String>()
+        try {
+            dbHelper.readableDatabase.query(
+                SecurityVaultDatabase.TABLE_BOOKMARKS,
+                arrayOf(SecurityVaultDatabase.COLUMN_BOOKMARK_ENTRY_UUID),
+                null, null, null, null,
+                SecurityVaultDatabase.COLUMN_BOOKMARK_CREATED_AT + " DESC"
+            ).use { cursor ->
+                while (cursor.moveToNext()) result.add(cursor.getString(0))
+            }
+        } catch (t: Throwable) {
+            LogCatcher.log('E', TAG, "getBookmarkedEntryUuids error: ${t.message}", t)
+        }
+        result
+    }
+
+    fun setEntryBookmarked(entryUuid: String, bookmarked: Boolean): Boolean = synchronized(this) {
+        try {
+            val db = dbHelper.writableDatabase
+            val changed = if (bookmarked) {
+                val values = ContentValues().apply {
+                    put(SecurityVaultDatabase.COLUMN_BOOKMARK_ENTRY_UUID, entryUuid)
+                    put(SecurityVaultDatabase.COLUMN_BOOKMARK_CREATED_AT, System.currentTimeMillis())
+                }
+                db.insertWithOnConflict(
+                    SecurityVaultDatabase.TABLE_BOOKMARKS,
+                    null,
+                    values,
+                    android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE
+                ) != -1L
+            } else {
+                db.delete(
+                    SecurityVaultDatabase.TABLE_BOOKMARKS,
+                    SecurityVaultDatabase.COLUMN_BOOKMARK_ENTRY_UUID + " = ?",
+                    arrayOf(entryUuid)
+                ) > 0
+            }
+            if (changed) notifyDataChanged()
+            changed
+        } catch (t: Throwable) {
+            LogCatcher.log('E', TAG, "setEntryBookmarked error: ${t.message}", t)
+            false
+        }
+    }
+
     // --- Attachments CRUD ---
 
     private fun getAttachmentsDir(): File {
@@ -768,6 +815,7 @@ class SecurityVaultDao private constructor(
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_ATTACHMENTS}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_ENTRIES}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_GROUPS}")
+                execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_BOOKMARKS}")
 
                 for (g in groups) {
                     val cv = ContentValues().apply {
@@ -806,6 +854,13 @@ class SecurityVaultDao private constructor(
                     }
                     insert(SecurityVaultDatabase.TABLE_ATTACHMENTS, null, cv)
                 }
+
+                // Keep bookmarks for UUIDs still present in the imported KDBX; prune orphaned ones.
+                execSQL(
+                    "DELETE FROM ${SecurityVaultDatabase.TABLE_BOOKMARKS} " +
+                        "WHERE ${SecurityVaultDatabase.COLUMN_BOOKMARK_ENTRY_UUID} NOT IN " +
+                        "(SELECT ${SecurityVaultDatabase.COLUMN_ENTRY_UUID} FROM ${SecurityVaultDatabase.TABLE_ENTRIES})"
+                )
             }
             LogCatcher.log('I', TAG, "Bulk replaced vault data: ${groups.size} groups, ${entries.size} entries, ${attachments.size} attachments")
             notifyDataChanged()

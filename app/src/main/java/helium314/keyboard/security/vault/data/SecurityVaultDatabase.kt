@@ -27,6 +27,7 @@ class SecurityVaultDatabase private constructor(
         db.execSQL(CREATE_TABLE_GROUPS)
         db.execSQL(CREATE_TABLE_ENTRIES)
         db.execSQL(CREATE_TABLE_ATTACHMENTS)
+        db.execSQL(CREATE_TABLE_BOOKMARKS)
         db.execSQL(CREATE_INDEX_ENTRIES_GROUP)
         db.execSQL(CREATE_INDEX_ENTRIES_URL_PKG)
         db.execSQL(CREATE_INDEX_ENTRIES_UPDATED)
@@ -44,12 +45,19 @@ class SecurityVaultDatabase private constructor(
                 LogCatcher.log('E', TAG, "Failed to alter table $TABLE_ENTRIES for custom_fields_json: ${t.message}", t)
             }
         }
+        if (oldVersion < 3) {
+            db.execSQL(CREATE_TABLE_BOOKMARKS)
+        }
     }
 
     companion object {
         private const val TAG = "SecurityVaultDatabase"
         const val DATABASE_NAME = "security_vault.db"
-        const val DATABASE_VERSION = 2
+        const val DATABASE_VERSION = 3
+
+        const val TABLE_BOOKMARKS = "vault_entry_bookmarks"
+        const val COLUMN_BOOKMARK_ENTRY_UUID = "entry_uuid"
+        const val COLUMN_BOOKMARK_CREATED_AT = "created_at"
 
         const val TABLE_GROUPS = "vault_groups"
         const val COLUMN_GROUP_UUID = "group_uuid"
@@ -109,6 +117,14 @@ class SecurityVaultDatabase private constructor(
                 $COLUMN_ATTACHMENT_MIME_TYPE TEXT,
                 $COLUMN_ATTACHMENT_DATA_BLOB BLOB,
                 FOREIGN KEY ($COLUMN_ATTACHMENT_ENTRY_UUID) REFERENCES $TABLE_ENTRIES($COLUMN_ENTRY_UUID) ON DELETE CASCADE
+            )
+        """
+
+        // App-only metadata: deliberately no FK, so KDBX replacement can preserve matching UUIDs.
+        private const val CREATE_TABLE_BOOKMARKS = """
+            CREATE TABLE IF NOT EXISTS $TABLE_BOOKMARKS (
+                $COLUMN_BOOKMARK_ENTRY_UUID TEXT PRIMARY KEY NOT NULL,
+                $COLUMN_BOOKMARK_CREATED_AT INTEGER NOT NULL
             )
         """
 
