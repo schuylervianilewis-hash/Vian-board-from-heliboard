@@ -1073,6 +1073,7 @@ class SecurityVaultDao private constructor(
 
     fun clearAll(): Boolean = synchronized(this) {
         try {
+            recoverySnapshotDir().deleteRecursively()
             try {
                 getAttachmentsDir().deleteRecursively()
             } catch (e: Exception) {

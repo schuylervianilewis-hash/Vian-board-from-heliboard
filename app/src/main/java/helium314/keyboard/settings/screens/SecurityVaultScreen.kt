@@ -151,6 +151,8 @@ fun SecurityVaultScreen(
     var pendingReplacePreview by remember { mutableStateOf<KdbxRepository.ImportResult?>(null) }
     var vaultReadError by remember { mutableStateOf(false) }
     var vaultKeyMissing by remember { mutableStateOf(false) }
+    var hasRecoverySnapshot by remember { mutableStateOf(dao.hasPreImportSnapshot()) }
+    var showRestoreSnapshotConfirmation by rememberSaveable { mutableStateOf(false) }
 
     // Session Rules Preferences
     var autofillPillsEnabled by remember {
@@ -177,11 +179,13 @@ fun SecurityVaultScreen(
             groups = emptyList()
             entries = emptyList()
             vaultKeyMissing = false
+            hasRecoverySnapshot = dao.hasPreImportSnapshot()
             return
         }
         groups = groupResult.value
         entries = entryResult.value
         vaultReadError = false
+        hasRecoverySnapshot = dao.hasPreImportSnapshot()
         vaultKeyMissing = entries.any {
             it.passwordEncrypted != null || it.totpSecretEncrypted != null ||
                 it.notesEncrypted != null || !it.customFieldsJson.isNullOrBlank()
@@ -239,9 +243,12 @@ fun SecurityVaultScreen(
                             Toast.LENGTH_SHORT
                         ).show()
                     }
-                    else -> Toast.makeText(
-                        context, result.errorMessage ?: "Decryption failed", Toast.LENGTH_LONG
-                    ).show()
+                    else -> {
+                        if (allowReplaceExisting) showPasswordDialog = true
+                        Toast.makeText(
+                            context, result.errorMessage ?: "Decryption failed", Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
             }
         }
@@ -307,6 +314,32 @@ fun SecurityVaultScreen(
                 ) {
                     item {
                         Spacer(modifier = Modifier.height(4.dp))
+                    }
+
+                    if (hasRecoverySnapshot) {
+                        item {
+                            OutlinedCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showRestoreSnapshotConfirmation = true },
+                                colors = CardDefaults.outlinedCardColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
+                                )
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Text(
+                                        "Restore previous local Vault",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "A pre-import snapshot is available. It is stored only on this device and does not replace an external KDBX backup.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     if (vaultReadError) {
@@ -732,6 +765,47 @@ fun SecurityVaultScreen(
                 }
             }
         }
+    }
+
+    if (showRestoreSnapshotConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showRestoreSnapshotConfirmation = false },
+            title = { Text("Restore previous local Vault?") },
+            text = {
+                Text(
+                    "This restores the app-private snapshot made immediately before the last confirmed KDBX replacement. " +
+                        "It will replace the current local groups, entries and attachments. The snapshot does not survive " +
+                        "app data clearing or uninstall, so keep an external KDBX backup."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRestoreSnapshotConfirmation = false
+                        isProcessing = true
+                        scope.launch(Dispatchers.IO) {
+                            val restored = dao.restorePreImportSnapshot()
+                            withContext(Dispatchers.Main) {
+                                isProcessing = false
+                                reloadData()
+                                Toast.makeText(
+                                    context,
+                                    if (restored) "Previous local Vault restored" else "Could not restore local snapshot",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    },
+                    enabled = !isProcessing
+                ) { Text("Restore snapshot") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showRestoreSnapshotConfirmation = false },
+                    enabled = !isProcessing
+                ) { Text("Cancel") }
+            }
+        )
     }
 
     if (showReplaceConfirmation && pendingReplacePreview != null) {
