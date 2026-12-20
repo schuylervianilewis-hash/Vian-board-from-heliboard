@@ -305,7 +305,7 @@ class SecurityVaultManagementTest {
                 assertFalse(wrongPasswordResult.success)
                 assertNotNull(dao.getEntry(localOnly.entryUuid))
             } finally {
-                wrongPassword.fill('\\u0000')
+                wrongPassword.fill('\u0000')
             }
 
             val preview = KdbxRepository.importFromUri(context, Uri.fromFile(exportFile), password)
