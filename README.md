@@ -50,6 +50,7 @@ An encrypted offline credentials and password repository deeply integrated into 
 - **Stealth Pattern Unlock:** Unlock challenge can be disguised directly over the standard QWERTY keyboard layout without revealing a biometric prompt or PIN keypad.
 - **Decoy Explorer Mode:** Long-press timer routes to decoy or real entries based on access pattern.
 - **Auto-Lock Lifecycle:** Automatically purges active session tokens on system memory trim (`ComponentCallbacks2.onTrimMemory`) and input view finish to guarantee zero memory leakage.
+- **Favorites & Local Bookmarks:** Mark vault entries as favorites and keep local bookmarks keyed by stable entry UUIDs; bookmark metadata is preserved across vault database replacement and orphaned bookmarks are pruned.
 
 ### 7. 🔊 Offline Text-to-Speech (RHVoice)
 - Native RHVoice speech synthesis with offline voice support.
