@@ -899,14 +899,31 @@ class SecurityVaultDao private constructor(
         allowReplaceExisting: Boolean = false
     ): Boolean = synchronized(this) {
         try {
+            val preflightDb = dbHelper.writableDatabase
+            val existingEntries = preflightDb.rawQuery(
+                "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_ENTRIES}", null
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+            val existingGroups = preflightDb.rawQuery(
+                "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_GROUPS}", null
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+            val hasExistingContent = existingEntries > 0 || existingGroups > 1
+            if (!allowReplaceExisting && hasExistingContent) {
+                throw IllegalStateException("Replacing a populated Security Vault requires explicit confirmation")
+            }
+            if (allowReplaceExisting && hasExistingContent && !createPreImportSnapshot()) {
+                throw IllegalStateException("Could not preserve a local recovery snapshot; import was stopped")
+            }
+
             dbHelper.writableDatabase.transaction {
-                val existingEntries = rawQuery(
+                // Repeat the destructive-operation guard inside the transaction in case the
+                // local database changed between preflight and transaction start.
+                val transactionEntries = rawQuery(
                     "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_ENTRIES}", null
                 ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
-                val existingGroups = rawQuery(
+                val transactionGroups = rawQuery(
                     "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_GROUPS}", null
                 ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
-                if (!allowReplaceExisting && (existingEntries > 0 || existingGroups > 1)) {
+                if (!allowReplaceExisting && (transactionEntries > 0 || transactionGroups > 1)) {
                     throw IllegalStateException("Replacing a populated Security Vault requires explicit confirmation")
                 }
 
@@ -966,6 +983,91 @@ class SecurityVaultDao private constructor(
         } catch (t: Throwable) {
             LogCatcher.log('E', TAG, "replaceAllWith transaction error: ${t.message}", t)
             return false
+        }
+    }
+
+    private fun recoverySnapshotDir(): File =
+        File(context.noBackupFilesDir, "vault_import_recovery")
+
+    fun hasPreImportSnapshot(): Boolean {
+        val dir = recoverySnapshotDir()
+        return File(dir, SecurityVaultDatabase.DATABASE_NAME).isFile &&
+            File(dir, "snapshot_timestamp.txt").isFile
+    }
+
+    /** Creates a single rolling app-private snapshot before a confirmed KDBX replacement. */
+    private fun createPreImportSnapshot(): Boolean {
+        return try {
+            val database = dbHelper.writableDatabase
+            database.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { cursor ->
+                while (cursor.moveToNext()) { /* consume checkpoint result */ }
+            }
+            dbHelper.close()
+
+            val sourceDb = File(context.noBackupFilesDir, SecurityVaultDatabase.DATABASE_NAME)
+            if (!sourceDb.isFile) return false
+
+            val snapshotDir = recoverySnapshotDir()
+            if (snapshotDir.exists() && !snapshotDir.deleteRecursively()) return false
+            if (!snapshotDir.mkdirs() && !snapshotDir.isDirectory) return false
+
+            sourceDb.copyTo(File(snapshotDir, SecurityVaultDatabase.DATABASE_NAME), overwrite = true)
+            val sourceAttachments = getAttachmentsDir()
+            if (sourceAttachments.exists()) {
+                val copied = sourceAttachments.copyRecursively(
+                    File(snapshotDir, "vault_attachments"),
+                    overwrite = true
+                )
+                if (!copied) return false
+            }
+            File(snapshotDir, "snapshot_timestamp.txt").writeText(System.currentTimeMillis().toString())
+            true
+        } catch (t: Throwable) {
+            LogCatcher.log('E', TAG, "Pre-import recovery snapshot failed: ${t.message}", t)
+            false
+        }
+    }
+
+    /** Restores the last pre-import local snapshot; the snapshot remains available until replaced. */
+    fun restorePreImportSnapshot(): Boolean = synchronized(this) {
+        try {
+            val snapshotDir = recoverySnapshotDir()
+            val snapshotDb = File(snapshotDir, SecurityVaultDatabase.DATABASE_NAME)
+            if (!snapshotDb.isFile || !File(snapshotDir, "snapshot_timestamp.txt").isFile) return false
+
+            // Validate the snapshot before touching the current database.
+            val checkDb = android.database.sqlite.SQLiteDatabase.openDatabase(
+                snapshotDb.absolutePath,
+                null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READONLY
+            )
+            val isValid = try {
+                checkDb.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                    cursor.moveToFirst() && cursor.getString(0) == "ok"
+                }
+            } finally {
+                checkDb.close()
+            }
+            if (!isValid) return false
+
+            dbHelper.close()
+            val currentDb = File(context.noBackupFilesDir, SecurityVaultDatabase.DATABASE_NAME)
+            File(currentDb.absolutePath + "-wal").delete()
+            File(currentDb.absolutePath + "-shm").delete()
+            snapshotDb.copyTo(currentDb, overwrite = true)
+
+            val currentAttachments = getAttachmentsDir()
+            currentAttachments.deleteRecursively()
+            val snapshotAttachments = File(snapshotDir, "vault_attachments")
+            if (snapshotAttachments.exists()) {
+                snapshotAttachments.copyRecursively(currentAttachments, overwrite = true)
+            }
+            dbHelper.markRecovered()
+            notifyDataChanged()
+            true
+        } catch (t: Throwable) {
+            LogCatcher.log('E', TAG, "Pre-import recovery restore failed: ${t.message}", t)
+            false
         }
     }
 

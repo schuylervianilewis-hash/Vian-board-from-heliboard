@@ -253,6 +253,30 @@ class SecurityVaultManagementTest {
     }
 
     @Test
+    fun confirmedReplacementCreatesRestorablePreImportSnapshot() {
+        val root = dao.ensureRootGroup()
+        val original = VaultEntryEntity("snapshot-entry", root.groupUuid, "Original")
+        assertTrue(dao.insertOrUpdateEntry(original))
+
+        val replacementRoot = root.copy(name = "Replacement")
+        val replacement = VaultEntryEntity("replacement-entry", root.groupUuid, "Replacement entry")
+        assertTrue(
+            dao.replaceAllWith(
+                listOf(replacementRoot),
+                listOf(replacement),
+                emptyList(),
+                allowReplaceExisting = true
+            )
+        )
+        assertTrue(dao.hasPreImportSnapshot())
+        assertNotNull(dao.getEntry("replacement-entry"))
+
+        assertTrue(dao.restorePreImportSnapshot())
+        assertNotNull(dao.getEntry("snapshot-entry"))
+        assertNull(dao.getEntry("replacement-entry"))
+    }
+
+    @Test
     fun vaultComposeUiDrawables_areAllVectorOrBitmapForPainterResource() {
         // Guard against RotateDrawable/LayerDrawable regressions in Compose painterResource(...)
         val rotateDrawable = ContextCompat.getDrawable(context, R.drawable.ic_arrow_right_rounded)
