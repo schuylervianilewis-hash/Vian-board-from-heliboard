@@ -84,6 +84,7 @@ import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.security.VaultSessionManager
 import helium314.keyboard.security.vault.crypto.VaultCryptoManager
 import helium314.keyboard.security.vault.data.SecurityVaultDao
+import helium314.keyboard.security.vault.data.VaultReadResult
 import helium314.keyboard.security.vault.data.VaultEntryEntity
 import helium314.keyboard.security.vault.data.VaultGroupEntity
 import helium314.keyboard.security.vault.engine.KdbxRepository
@@ -149,6 +150,7 @@ fun SecurityVaultScreen(
     var showReplaceConfirmation by rememberSaveable { mutableStateOf(false) }
     var pendingReplacePreview by remember { mutableStateOf<KdbxRepository.ImportResult?>(null) }
     var vaultReadError by remember { mutableStateOf(false) }
+    var vaultKeyMissing by remember { mutableStateOf(false) }
 
     // Session Rules Preferences
     var autofillPillsEnabled by remember {
@@ -168,9 +170,22 @@ fun SecurityVaultScreen(
     }
 
     fun reloadData() {
-        groups = dao.getAllGroups()
-        entries = dao.getAllEntries()
-        vaultReadError = dao.isRecoveryRequired()
+        val groupResult = dao.getAllGroupsResult()
+        val entryResult = dao.getAllEntriesResult()
+        if (groupResult !is VaultReadResult.Success || entryResult !is VaultReadResult.Success) {
+            vaultReadError = true
+            groups = emptyList()
+            entries = emptyList()
+            vaultKeyMissing = false
+            return
+        }
+        groups = groupResult.value
+        entries = entryResult.value
+        vaultReadError = false
+        vaultKeyMissing = entries.any {
+            it.passwordEncrypted != null || it.totpSecretEncrypted != null ||
+                it.notesEncrypted != null || !it.customFieldsJson.isNullOrBlank()
+        } && !VaultCryptoManager.isKeyInitialized()
     }
 
     fun performImport(allowReplaceExisting: Boolean) {
@@ -292,6 +307,46 @@ fun SecurityVaultScreen(
                 ) {
                     item {
                         Spacer(modifier = Modifier.height(4.dp))
+                    }
+
+                    if (vaultReadError) {
+                        item {
+                            OutlinedCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.outlinedCardColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                                )
+                            ) {
+                                Text(
+                                    text = if (dao.isRecoveryRequired()) {
+                                        "The previous Security Vault database is missing. This is not an empty vault. Restore from a trusted KDBX backup before creating new records."
+                                    } else {
+                                        "Security Vault storage could not be read. Your data has not been confirmed empty. Do not clear or replace it."
+                                    },
+                                    modifier = Modifier.padding(16.dp),
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
+                    }
+
+                    if (vaultKeyMissing) {
+                        item {
+                            OutlinedCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.outlinedCardColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                                )
+                            ) {
+                                Text(
+                                    text = "The local Security Vault encryption key is missing. Encrypted fields are being withheld; a new key will not be generated during decryption. Restore the vault from a trusted KDBX backup.",
+                                    modifier = Modifier.padding(16.dp),
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
                     }
 
                     // ==========================================

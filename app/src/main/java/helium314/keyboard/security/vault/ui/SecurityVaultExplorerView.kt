@@ -37,6 +37,7 @@ import helium314.keyboard.latin.utils.LogCatcher
 import helium314.keyboard.latin.utils.ResourceUtils
 import helium314.keyboard.security.VaultSessionManager
 import helium314.keyboard.security.vault.data.SecurityVaultDao
+import helium314.keyboard.security.vault.data.VaultReadResult
 import helium314.keyboard.security.vault.data.VaultEntryEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -297,11 +298,34 @@ class SecurityVaultExplorerView @JvmOverloads constructor(
     private fun loadData() {
         ensureScope().launch {
             val dao = SecurityVaultDao.getInstance(context)
-            val groups = withContext(Dispatchers.IO) { dao.getAllGroups() }
-            val entries = withContext(Dispatchers.IO) { dao.getAllEntries() }
-            val recent = withContext(Dispatchers.IO) { dao.getRecentEntries(15) }
-            val bookmarks = withContext(Dispatchers.IO) { dao.getBookmarkedEntryUuids() }
+            val readResults = withContext(Dispatchers.IO) {
+                Triple(
+                    dao.getAllGroupsResult(),
+                    dao.getAllEntriesResult(),
+                    dao.getBookmarkedEntryUuidsResult()
+                )
+            }
+            val groupResult = readResults.first
+            val entryResult = readResults.second
+            val bookmarkResult = readResults.third
+            if (groupResult !is VaultReadResult.Success ||
+                entryResult !is VaultReadResult.Success ||
+                bookmarkResult !is VaultReadResult.Success
+            ) {
+                emptyText.text = if (dao.isRecoveryRequired()) {
+                    "The previous Security Vault database is missing. This is not an empty vault. Restore from a trusted KDBX backup."
+                } else {
+                    "Security Vault storage could not be read. Your data has not been confirmed empty. Do not clear or replace it."
+                }
+                emptyText.visibility = View.VISIBLE
+                recyclerView.visibility = View.GONE
+                return@launch
+            }
 
+            val groups = groupResult.value
+            val entries = entryResult.value
+            val bookmarks = bookmarkResult.value
+            val recent = withContext(Dispatchers.IO) { dao.getRecentEntries(15) }
             adapter.setData(groups, entries, recent, bookmarks)
             updateEmptyState()
         }
