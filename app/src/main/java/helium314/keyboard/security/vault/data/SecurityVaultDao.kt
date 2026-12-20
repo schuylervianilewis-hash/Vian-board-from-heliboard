@@ -861,6 +861,8 @@ class SecurityVaultDao private constructor(
         attachments: List<VaultAttachmentEntity>,
         allowReplaceExisting: Boolean = false
     ): Boolean = synchronized(this) {
+        var snapshotCreatedForThisImport = false
+        var replacementTransactionStarted = false
         try {
             val preflightDb = dbHelper.writableDatabase
             val existingEntries = preflightDb.rawQuery(
@@ -876,10 +878,14 @@ class SecurityVaultDao private constructor(
             if (!allowReplaceExisting && hasExistingContent) {
                 throw IllegalStateException("Replacing a populated Security Vault requires explicit confirmation")
             }
-            if (allowReplaceExisting && hasExistingContent && !createPreImportSnapshot()) {
-                throw IllegalStateException("Could not preserve a local recovery snapshot; import was stopped")
+            if (allowReplaceExisting && hasExistingContent) {
+                if (!createPreImportSnapshot()) {
+                    throw IllegalStateException("Could not preserve a local recovery snapshot; import was stopped")
+                }
+                snapshotCreatedForThisImport = true
             }
 
+            replacementTransactionStarted = true
             dbHelper.writableDatabase.transaction {
                 // Repeat the destructive-operation guard inside the transaction in case the
                 // local database changed between preflight and transaction start.
@@ -952,6 +958,19 @@ class SecurityVaultDao private constructor(
             notifyDataChanged()
             return true
         } catch (t: Throwable) {
+            if (snapshotCreatedForThisImport) {
+                val restored = runCatching { restorePreImportSnapshot() }.getOrDefault(false)
+                if (!restored) {
+                    LogCatcher.log('E', TAG, "Security Vault pre-import rollback restore failed")
+                }
+            } else if (replacementTransactionStarted) {
+                // No populated local vault existed to snapshot; remove any newly staged files.
+                attachments.forEach { attachment ->
+                    runCatching {
+                        File(getAttachmentsDir(), "${attachment.attachmentUuid}.bin").delete()
+                    }
+                }
+            }
             LogCatcher.log('E', TAG, "Security Vault data replacement failed")
             return false
         }

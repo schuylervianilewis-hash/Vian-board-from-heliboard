@@ -337,27 +337,50 @@ class SecurityVaultManagementTest {
     }
 
     @Test
-    fun failedReplacementRollsBackAndPreservesExistingVaultRecords() {
+    fun failedReplacementRollsBackAndPreservesExistingVaultRecordsAndAttachments() {
         val root = dao.ensureRootGroup()
         val existingUuid = java.util.UUID.randomUUID().toString()
+        val attachmentUuid = java.util.UUID.randomUUID().toString()
         val existing = VaultEntryEntity(existingUuid, root.groupUuid, "Keep after rollback")
         assertTrue(dao.insertOrUpdateEntry(existing))
 
-        val invalidEntry = VaultEntryEntity(
-            java.util.UUID.randomUUID().toString(),
-            "missing-parent-group",
-            "Invalid replacement"
+        val originalBlob = ByteArray(128 * 1024 + 1) { 0x11.toByte() }
+        val replacementBlob = ByteArray(128 * 1024 + 1) { 0x22.toByte() }
+        assertTrue(
+            dao.insertOrUpdateAttachment(
+                VaultAttachmentEntity(
+                    attachmentUuid,
+                    existingUuid,
+                    "original.bin",
+                    "application/octet-stream",
+                    originalBlob
+                )
+            )
         )
+
+        val importedEntryUuid = java.util.UUID.randomUUID().toString()
+        val importedEntry = VaultEntryEntity(importedEntryUuid, root.groupUuid, "Replacement entry")
+        val invalidAttachment = VaultAttachmentEntity(
+            attachmentUuid,
+            "missing-entry",
+            "replacement.bin",
+            "application/octet-stream",
+            replacementBlob
+        )
+
         assertFalse(
             dao.replaceAllWith(
                 listOf(root),
-                listOf(invalidEntry),
-                emptyList(),
+                listOf(importedEntry),
+                listOf(invalidAttachment),
                 allowReplaceExisting = true
             )
         )
         assertNotNull(dao.getEntry(existingUuid))
-        assertNull(dao.getEntry(invalidEntry.entryUuid))
+        assertNull(dao.getEntry(importedEntryUuid))
+        val restoredAttachment = dao.getAttachment(attachmentUuid)
+        assertNotNull(restoredAttachment)
+        assertTrue(restoredAttachment!!.dataBlobEncrypted!!.contentEquals(originalBlob))
         assertTrue(dao.hasPreImportSnapshot())
     }
 
