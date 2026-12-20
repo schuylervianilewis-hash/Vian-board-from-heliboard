@@ -276,6 +276,45 @@ class SecurityVaultManagementTest {
     }
 
     @Test
+    fun kdbxImportRequiresConfirmationAndCanRestorePreImportData() {
+        val root = dao.ensureRootGroup()
+        val externalEntry = VaultEntryEntity("external-entry", root.groupUuid, "External entry")
+        assertTrue(dao.insertOrUpdateEntry(externalEntry))
+
+        val exportFile = File(context.cacheDir, "vault_import_confirmation.kdbx")
+        val password = "import-confirmation-password".toCharArray()
+        try {
+            assertTrue(KdbxRepository.exportToUri(context, Uri.fromFile(exportFile), password))
+            val localOnly = VaultEntryEntity("local-only-entry", root.groupUuid, "Local only")
+            assertTrue(dao.insertOrUpdateEntry(localOnly))
+
+            val preview = KdbxRepository.importFromUri(context, Uri.fromFile(exportFile), password)
+            assertTrue(preview.requiresConfirmation)
+            assertEquals(1, preview.entryCount)
+            assertEquals(2, preview.existingEntryCount)
+            assertNotNull(dao.getEntry(localOnly.entryUuid))
+
+            val imported = KdbxRepository.importFromUri(
+                context,
+                Uri.fromFile(exportFile),
+                password,
+                allowReplaceExisting = true
+            )
+            assertTrue(imported.success, imported.errorMessage ?: "Confirmed KDBX import failed")
+            assertNotNull(dao.getEntry(externalEntry.entryUuid))
+            assertNull(dao.getEntry(localOnly.entryUuid))
+            assertTrue(dao.hasPreImportSnapshot())
+
+            assertTrue(dao.restorePreImportSnapshot())
+            assertNotNull(dao.getEntry(localOnly.entryUuid))
+            assertNotNull(dao.getEntry(externalEntry.entryUuid))
+        } finally {
+            exportFile.delete()
+            password.fill('\u0000')
+        }
+    }
+
+    @Test
     fun confirmedReplacementCreatesRestorablePreImportSnapshot() {
         val root = dao.ensureRootGroup()
         val original = VaultEntryEntity("snapshot-entry", root.groupUuid, "Original")

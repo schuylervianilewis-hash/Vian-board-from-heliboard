@@ -77,6 +77,7 @@ class SecurityVaultExplorerView @JvmOverloads constructor(
     private var basePaddingBottom = 0
     private var navBarBottomInset = 0
     private var activeFilterMode = AccordionFolderAdapter.FilterMode.FAVORITES
+    private var vaultReadErrorMessage: String? = null
 
     private fun ensureScope(): CoroutineScope {
         if (!scope.isActive) {
@@ -312,16 +313,17 @@ class SecurityVaultExplorerView @JvmOverloads constructor(
                 entryResult !is VaultReadResult.Success ||
                 bookmarkResult !is VaultReadResult.Success
             ) {
-                emptyText.text = if (dao.isRecoveryRequired()) {
+                vaultReadErrorMessage = if (dao.isRecoveryRequired()) {
                     "The previous Security Vault database is missing. This is not an empty vault. Restore from a trusted KDBX backup."
                 } else {
                     "Security Vault storage could not be read. Your data has not been confirmed empty. Do not clear or replace it."
                 }
-                emptyText.visibility = View.VISIBLE
-                recyclerView.visibility = View.GONE
+                adapter.setData(emptyList(), emptyList(), emptyList(), emptySet())
+                updateEmptyState()
                 return@launch
             }
 
+            vaultReadErrorMessage = null
             val groups = groupResult.value
             val entries = entryResult.value
             val bookmarks = bookmarkResult.value
@@ -338,6 +340,13 @@ class SecurityVaultExplorerView @JvmOverloads constructor(
     }
 
     private fun updateEmptyState() {
+        val readError = vaultReadErrorMessage
+        if (!readError.isNullOrBlank()) {
+            emptyText.text = readError
+            emptyText.visibility = View.VISIBLE
+            recyclerView.visibility = View.GONE
+            return
+        }
         val hasItems = adapter.itemCount > 0
         emptyText.visibility = if (hasItems) View.GONE else View.VISIBLE
         recyclerView.visibility = if (hasItems) View.VISIBLE else View.GONE
