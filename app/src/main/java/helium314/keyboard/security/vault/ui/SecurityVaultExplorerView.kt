@@ -133,7 +133,7 @@ class SecurityVaultExplorerView @JvmOverloads constructor(
         chipAll.setOnClickListener {
             activeFilterMode = AccordionFolderAdapter.FilterMode.ALL
             adapter.setFilterMode(activeFilterMode)
-            updateChipHighlight(chipFavorites)
+            updateChipHighlight(chipAll)
             updateEmptyState()
         }
         chipRecent.setOnClickListener {
@@ -159,7 +159,7 @@ class SecurityVaultExplorerView @JvmOverloads constructor(
             btnSortToggle.setImageResource(sortIcon)
             btnSortToggle.alpha = if (newSort == AccordionFolderAdapter.SortMode.TIME) 1f else 0.8f
         }
-        updateChipHighlight(chipAll)
+        updateChipHighlight(chipFavorites)
 
         // Closing returns to keyboard keeping the active timer while keyboard stays open; btnLock locks immediately
         btnClose.setOnClickListener {
