@@ -245,7 +245,8 @@ class TtsIntegrationTest {
         assertEquals(TextToSpeech.LANG_AVAILABLE, service.onIsLanguageAvailable("en", "US", null))
         assertEquals(TextToSpeech.SUCCESS, service.onIsValidVoiceName("eng-evgeniy-eng"))
         assertEquals("eng-evgeniy-eng", service.onGetDefaultVoiceNameFor("en", "US", null))
-        assertEquals("", service.onGetLanguage()[1])
+        // Verify the public voice metadata instead of calling TextToSpeechService.onGetLanguage(),
+        // which is protected and intentionally unavailable to this test class.
         assertTrue(service.onGetVoices().any { it.name == "eng-evgeniy-eng" && it.locale.country.isBlank() })
         service.onDestroy()
     }
