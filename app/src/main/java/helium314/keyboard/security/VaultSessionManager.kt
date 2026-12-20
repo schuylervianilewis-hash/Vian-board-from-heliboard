@@ -271,7 +271,7 @@ object VaultSessionManager {
             LogCatcher.log('I', TAG, "saveSecurityPattern: Dedicated security vault pattern configured (PBKDF2-HMAC-SHA256)")
             return true
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "saveSecurityPattern error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Security Vault pattern save failed")
             return false
         }
     }
@@ -323,7 +323,7 @@ object VaultSessionManager {
             }
             return matches
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "verifySecurityPattern error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Security Vault pattern verification failed")
             return false
         }
     }
@@ -347,7 +347,7 @@ object VaultSessionManager {
             LogCatcher.log('I', TAG, "savePattern: Master unlock pattern successfully configured (PBKDF2-HMAC-SHA256)")
             return true
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "savePattern error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Master unlock pattern save failed")
             return false
         }
     }
@@ -398,7 +398,7 @@ object VaultSessionManager {
             }
             return matches
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "verifyPattern error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Master unlock pattern verification failed")
             return false
         }
     }

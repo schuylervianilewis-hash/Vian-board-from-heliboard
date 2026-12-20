@@ -269,7 +269,7 @@ fun SecurityVaultScreen(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
             } catch (t: Throwable) {
-                LogCatcher.log('W', "SecurityVaultScreen", "Persistable permission warning: ${t.message}")
+                LogCatcher.log('W', "SecurityVaultScreen", "Persistable URI permission unavailable")
             }
             pendingImportUri = uri
             pendingKeyFileUri = if (!keyFileUriString.isNullOrBlank()) Uri.parse(keyFileUriString) else null
@@ -288,7 +288,7 @@ fun SecurityVaultScreen(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             } catch (t: Throwable) {
-                LogCatcher.log('W', "SecurityVaultScreen", "KeyFile persistable permission warning: ${t.message}")
+                LogCatcher.log('W', "SecurityVaultScreen", "Key-file URI permission unavailable")
             }
             pendingKeyFileUri = uri
         }

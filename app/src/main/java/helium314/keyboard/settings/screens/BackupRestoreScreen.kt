@@ -124,7 +124,7 @@ fun BackupRestoreScreen(
                     Toast.makeText(ctx, ctx.getString(R.string.backup_restored).replace("restored", "created"), Toast.LENGTH_LONG).show()
                 }
             } catch (t: Throwable) {
-                LogCatcher.e("BackupRestoreScreen", "Backup failed: ${t.message}", t)
+                LogCatcher.log('E', "BackupRestoreScreen", "Backup operation failed")
                 Handler(Looper.getMainLooper()).post {
                     error = "b" + (t.message ?: "Backup failed")
                 }
@@ -143,7 +143,7 @@ fun BackupRestoreScreen(
                     showRestoreDialog = true
                 }
             } catch (t: Throwable) {
-                LogCatcher.e("BackupRestoreScreen", "Failed inspecting archive: ${t.message}", t)
+                LogCatcher.log('E', "BackupRestoreScreen", "Backup archive inspection failed")
                 Handler(Looper.getMainLooper()).post {
                     error = "r" + (t.message ?: "Invalid backup archive")
                 }
@@ -188,7 +188,7 @@ fun BackupRestoreScreen(
                     ctx, importUri, passwordChars, keyFileUri, allowReplaceExisting
                 )
             } catch (t: Throwable) {
-                LogCatcher.e("BackupRestoreScreen", "KDBX import failed: ${t.message}", t)
+                LogCatcher.log('E', "BackupRestoreScreen", "KDBX import failed")
                 failureMessage = t.message ?: "Import failed"
             } finally {
                 VaultCryptoManager.zeroize(passwordChars)
@@ -375,7 +375,7 @@ fun BackupRestoreScreen(
                     (ctx.getActivity() as? SettingsActivity)?.prefChanged()
                 }
             } catch (t: Throwable) {
-                LogCatcher.e("BackupRestoreScreen", "Restore failed: ${t.message}", t)
+                LogCatcher.log('E', "BackupRestoreScreen", "Backup restore failed")
                 Handler(Looper.getMainLooper()).post {
                     error = "r" + (t.message ?: "Failed to restore backup")
                 }
@@ -600,7 +600,7 @@ fun BackupRestoreScreen(
                                     }
                                 }
                             } catch (t: Throwable) {
-                                LogCatcher.e("BackupRestoreScreen", "KDBX export failed: ${t.message}", t)
+                                LogCatcher.log('E', "BackupRestoreScreen", "KDBX export failed")
                                 Handler(Looper.getMainLooper()).post {
                                     isKdbxProcessing = false
                                     kdbxDialogError = t.message ?: "Export failed"

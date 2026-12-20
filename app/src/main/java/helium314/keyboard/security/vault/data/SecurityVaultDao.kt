@@ -45,7 +45,7 @@ class SecurityVaultDao private constructor(
             try {
                 l.onSecurityVaultDataChanged()
             } catch (t: Throwable) {
-                LogCatcher.log('E', TAG, "Error invoking vault listener: ${t.message}", t)
+                LogCatcher.log('E', TAG, "Vault listener callback failed")
             }
         }
     }
@@ -78,7 +78,7 @@ class SecurityVaultDao private constructor(
             if (success) notifyDataChanged()
             return success
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "insertOrUpdateGroup error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault group write failed")
             return false
         }
     }
@@ -165,7 +165,7 @@ class SecurityVaultDao private constructor(
             if (success) notifyDataChanged()
             return success
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "renameGroup error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault group rename failed")
             return false
         }
     }
@@ -245,7 +245,7 @@ class SecurityVaultDao private constructor(
             if (success) notifyDataChanged()
             return success
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "moveItems error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault move operation failed")
             return false
         }
     }
@@ -264,7 +264,7 @@ class SecurityVaultDao private constructor(
             }
             return deleteGroupsAndEntriesInternal(nonRootGroupUuids, entryUuids, allGroups)
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "deleteItems error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault delete operation failed")
             return false
         }
     }
@@ -275,7 +275,7 @@ class SecurityVaultDao private constructor(
             if (allGroups.none { it.groupUuid == groupUuid }) return false
             return deleteGroupsAndEntriesInternal(setOf(groupUuid), emptySet(), allGroups)
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "deleteGroup error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault group delete failed")
             return false
         }
     }
@@ -366,7 +366,7 @@ class SecurityVaultDao private constructor(
                 val file = File(dir, "$attUuid.bin")
                 if (file.exists()) file.delete()
             } catch (e: Exception) {
-                LogCatcher.log('W', TAG, "Failed to delete attachment file $attUuid: ${e.message}")
+                LogCatcher.log('W', TAG, "Vault attachment cleanup failed")
             }
         }
     }
@@ -387,7 +387,7 @@ class SecurityVaultDao private constructor(
                 }
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getGroup error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault group lookup failed")
         }
         return null
     }
@@ -414,7 +414,7 @@ class SecurityVaultDao private constructor(
             }
             VaultReadResult.Success(result)
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "Strict getAllGroups read failed: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault group read failed")
             VaultReadResult.Failure(t)
         }
     }
@@ -445,7 +445,7 @@ class SecurityVaultDao private constructor(
                 }
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getChildGroups error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault child-group read failed")
         }
         return result
     }
@@ -497,7 +497,7 @@ class SecurityVaultDao private constructor(
             if (success) notifyDataChanged()
             return success
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "insertOrUpdateEntry error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault entry write failed")
             return false
         }
     }
@@ -528,7 +528,7 @@ class SecurityVaultDao private constructor(
             if (success) notifyDataChanged()
             return success
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "deleteEntry error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault entry delete failed")
             return false
         }
     }
@@ -549,7 +549,7 @@ class SecurityVaultDao private constructor(
                 }
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getEntry error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault entry lookup failed")
         }
         return null
     }
@@ -576,7 +576,7 @@ class SecurityVaultDao private constructor(
             }
             VaultReadResult.Success(result)
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "Strict getAllEntries read failed: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault entry read failed")
             VaultReadResult.Failure(t)
         }
     }
@@ -598,7 +598,7 @@ class SecurityVaultDao private constructor(
                 }
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getEntriesByGroup error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault group-entry read failed")
         }
         return result
     }
@@ -621,7 +621,7 @@ class SecurityVaultDao private constructor(
                 }
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getRecentEntries error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault recent-entry read failed")
         }
         return result
     }
@@ -651,7 +651,7 @@ class SecurityVaultDao private constructor(
                 }
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "findByPackageOrUrl error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault credential lookup failed")
         }
         return result
     }
@@ -703,7 +703,7 @@ class SecurityVaultDao private constructor(
             }
             VaultReadResult.Success(result)
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "Strict bookmark read failed: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault favorites read failed")
             VaultReadResult.Failure(t)
         }
     }
@@ -732,7 +732,7 @@ class SecurityVaultDao private constructor(
             if (changed) notifyDataChanged()
             changed
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "setEntryBookmarked error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault favorite update failed")
             false
         }
     }
@@ -753,7 +753,7 @@ class SecurityVaultDao private constructor(
                 file.writeBytes(blob)
                 "FILE:$attachmentUuid".toByteArray(Charsets.UTF_8)
             } catch (t: Throwable) {
-                LogCatcher.log('E', TAG, "Failed to offload large attachment to disk: ${t.message}", t)
+                LogCatcher.log('E', TAG, "Vault attachment offload failed")
                 blob
             }
         } else {
@@ -779,7 +779,7 @@ class SecurityVaultDao private constructor(
             )
             return rowId != -1L
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "insertOrUpdateAttachment error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault attachment write failed")
             return false
         }
     }
@@ -790,7 +790,7 @@ class SecurityVaultDao private constructor(
                 val file = File(getAttachmentsDir(), "$attachmentUuid.bin")
                 if (file.exists()) file.delete()
             } catch (e: Exception) {
-                LogCatcher.log('W', TAG, "Failed to delete attachment file $attachmentUuid: ${e.message}")
+                LogCatcher.log('W', TAG, "Vault attachment cleanup failed")
             }
 
             val rows = dbHelper.writableDatabase.delete(
@@ -800,7 +800,7 @@ class SecurityVaultDao private constructor(
             )
             return rows > 0
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "deleteAttachment error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault attachment delete failed")
             return false
         }
     }
@@ -823,7 +823,7 @@ class SecurityVaultDao private constructor(
                 }
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getAttachmentsForEntry error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault attachment list read failed")
         }
         return result
     }
@@ -844,7 +844,7 @@ class SecurityVaultDao private constructor(
                 }
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getAttachment error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault attachment read failed")
         }
         return null
     }
@@ -942,11 +942,11 @@ class SecurityVaultDao private constructor(
                 )
             }
             dbHelper.markRecovered()
-            LogCatcher.log('I', TAG, "Bulk replaced vault data: ${groups.size} groups, ${entries.size} entries, ${attachments.size} attachments")
+            LogCatcher.log('I', TAG, "Security Vault data replacement committed")
             notifyDataChanged()
             return true
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "replaceAllWith transaction error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Security Vault data replacement failed")
             return false
         }
     }
@@ -1029,7 +1029,7 @@ class SecurityVaultDao private constructor(
             previousDir.deleteRecursively()
             true
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "Pre-import recovery snapshot failed: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Security Vault pre-import snapshot failed")
             false
         }
     }
@@ -1087,7 +1087,7 @@ class SecurityVaultDao private constructor(
             notifyDataChanged()
             true
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "Pre-import recovery restore failed: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Security Vault pre-import restore failed")
             false
         }
     }
@@ -1101,7 +1101,7 @@ class SecurityVaultDao private constructor(
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_BOOKMARKS}")
             }
             runCatching { getAttachmentsDir().deleteRecursively() }
-                .onFailure { LogCatcher.log('W', TAG, "Attachment cleanup failed: ${it.message}") }
+                .onFailure { LogCatcher.log('W', TAG, "Security Vault attachment cleanup failed") }
             recoverySnapshotDir().deleteRecursively()
             recoverySnapshotTempDir().deleteRecursively()
             recoverySnapshotPreviousDir().deleteRecursively()
@@ -1111,7 +1111,7 @@ class SecurityVaultDao private constructor(
             notifyDataChanged()
             return true
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "clearAll error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Security Vault clear operation failed")
             return false
         }
     }
@@ -1161,7 +1161,7 @@ class SecurityVaultDao private constructor(
                 try {
                     file.readBytes()
                 } catch (t: Throwable) {
-                    LogCatcher.log('E', TAG, "Failed to read attachment file $fileUuid: ${t.message}", t)
+                    LogCatcher.log('E', TAG, "Security Vault attachment file read failed")
                     null
                 }
             } else null

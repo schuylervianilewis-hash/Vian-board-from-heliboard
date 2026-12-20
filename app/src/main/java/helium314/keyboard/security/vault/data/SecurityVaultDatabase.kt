@@ -27,7 +27,7 @@ class SecurityVaultDatabase private constructor(
             File(appContext.noBackupFilesDir, RECOVERY_REQUIRED_MARKER_NAME).delete()
             File(appContext.noBackupFilesDir, INITIALIZED_MARKER_NAME).writeText("initialized")
         }.onFailure {
-            LogCatcher.log('W', TAG, "Could not update Security Vault recovery markers: ${it.message}")
+            LogCatcher.log('W', TAG, "Security Vault recovery marker update failed")
         }
         recoveryRequiredAfterMissingDb =
             File(appContext.noBackupFilesDir, RECOVERY_REQUIRED_MARKER_NAME).exists()
@@ -51,19 +51,19 @@ class SecurityVaultDatabase private constructor(
         runCatching {
             File(appContext.noBackupFilesDir, INITIALIZED_MARKER_NAME).writeText("initialized")
         }.onFailure {
-            LogCatcher.log('W', TAG, "Could not write Security Vault initialization marker: ${it.message}")
+            LogCatcher.log('W', TAG, "Security Vault initialization marker write failed")
         }
         LogCatcher.log('I', TAG, "Security Vault sandbox database created successfully")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        LogCatcher.log('I', TAG, "Upgrading Security Vault database from version $oldVersion to $newVersion")
+        LogCatcher.log('I', TAG, "Security Vault database migration started")
         if (oldVersion < 2) {
             try {
                 db.execSQL("ALTER TABLE $TABLE_ENTRIES ADD COLUMN $COLUMN_ENTRY_CUSTOM_FIELDS TEXT")
-                LogCatcher.log('I', TAG, "Successfully added $COLUMN_ENTRY_CUSTOM_FIELDS column to $TABLE_ENTRIES")
+                LogCatcher.log('I', TAG, "Security Vault database migration step completed")
             } catch (t: Throwable) {
-                LogCatcher.log('E', TAG, "Failed to alter table $TABLE_ENTRIES for custom_fields_json: ${t.message}", t)
+                LogCatcher.log('E', TAG, "Security Vault database migration failed")
             }
         }
         if (oldVersion < 3) {
@@ -72,7 +72,7 @@ class SecurityVaultDatabase private constructor(
         runCatching {
             File(appContext.noBackupFilesDir, INITIALIZED_MARKER_NAME).writeText("initialized")
         }.onFailure {
-            LogCatcher.log('W', TAG, "Could not update Security Vault initialization marker after upgrade: ${it.message}")
+            LogCatcher.log('W', TAG, "Security Vault initialization marker update failed")
         }
     }
 
@@ -193,7 +193,7 @@ class SecurityVaultDatabase private constructor(
                     if (missingPreviouslyInitializedDb && !recoveryMarker.exists()) {
                         runCatching { recoveryMarker.writeText("recovery-required") }
                             .onFailure {
-                                LogCatcher.log('E', TAG, "Could not persist Security Vault recovery marker: ${it.message}", it)
+                                LogCatcher.log('E', TAG, "Security Vault recovery marker persistence failed")
                             }
                     }
                     SecurityVaultDatabase(
