@@ -450,7 +450,20 @@ fun KdbxEntriesScreen(
                     )
                 }
 
-                if (visibleFolders.isEmpty() && visibleEntries.isEmpty()) {
+                if (vaultReadError) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = 72.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "Vault entries were not loaded because storage could not be read.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                } else if (visibleFolders.isEmpty() && visibleEntries.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
