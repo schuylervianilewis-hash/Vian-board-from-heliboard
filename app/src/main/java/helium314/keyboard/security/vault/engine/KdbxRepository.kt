@@ -64,7 +64,10 @@ object KdbxRepository {
         val success: Boolean,
         val groupCount: Int = 0,
         val entryCount: Int = 0,
-        val errorMessage: String? = null
+        val errorMessage: String? = null,
+        val requiresConfirmation: Boolean = false,
+        val existingEntryCount: Int = 0,
+        val existingGroupCount: Int = 0
     )
 
     /**
@@ -99,7 +102,8 @@ object KdbxRepository {
         context: Context,
         uri: Uri,
         masterPassword: CharArray,
-        keyFileUri: Uri? = null
+        keyFileUri: Uri? = null,
+        allowReplaceExisting: Boolean = false
     ): ImportResult {
         var inputStream: InputStream? = null
         var keyFileBytes: ByteArray? = null
@@ -116,17 +120,31 @@ object KdbxRepository {
             val db = KeePassDatabase.decode(inputStream, credentials)
             val dbBinaries = db.binaries
 
+            val rootGroup = db.content.group
+            val previewCounts = countGroupTree(rootGroup)
+            val dao = SecurityVaultDao.getInstance(context)
+            val existingEntryCount = dao.getEntryCountOrThrow()
+            val existingGroupCount = dao.getGroupCountOrThrow()
+            if (!allowReplaceExisting && (existingEntryCount > 0 || existingGroupCount > 1)) {
+                return ImportResult(
+                    success = false,
+                    groupCount = previewCounts.first,
+                    entryCount = previewCounts.second,
+                    requiresConfirmation = true,
+                    existingEntryCount = existingEntryCount,
+                    existingGroupCount = existingGroupCount
+                )
+            }
+
             val groups = mutableListOf<VaultGroupEntity>()
             val entries = mutableListOf<VaultEntryEntity>()
             val attachments = mutableListOf<VaultAttachmentEntity>()
 
-            // Traverse the tree recursively starting from root group
-            val rootGroup = db.content.group
+            // Traverse only after the user has confirmed replacing existing local data.
             traverseGroup(rootGroup, parentUuid = null, dbBinaries, groups, entries, attachments)
 
-            // Atomically replace sandbox database
-            val dao = SecurityVaultDao.getInstance(context)
-            val replaced = dao.replaceAllWith(groups, entries, attachments)
+            // Atomically replace sandbox database. The DAO repeats the guard inside its transaction.
+            val replaced = dao.replaceAllWith(groups, entries, attachments, allowReplaceExisting)
 
             if (replaced) {
                 LogCatcher.log('I', TAG, "KDBX import successful: ${groups.size} groups, ${entries.size} entries, ${attachments.size} attachments")
@@ -149,6 +167,17 @@ object KdbxRepository {
                 LogCatcher.log('W', TAG, "Failed to close KDBX import stream: ${e.message}")
             }
         }
+    }
+
+    private fun countGroupTree(group: Group): Pair<Int, Int> {
+        var groupCount = 1
+        var entryCount = group.entries.size
+        for (child in group.groups) {
+            val childCounts = countGroupTree(child)
+            groupCount += childCounts.first
+            entryCount += childCounts.second
+        }
+        return groupCount to entryCount
     }
 
     private fun traverseGroup(

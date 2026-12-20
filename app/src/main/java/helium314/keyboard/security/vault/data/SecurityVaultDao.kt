@@ -447,6 +447,17 @@ class SecurityVaultDao private constructor(
         return 0
     }
 
+    /** Strict variant for destructive-operation guards; read failures must never look like zero. */
+    fun getGroupCountOrThrow(): Int = synchronized(this) {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_GROUPS}",
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) throw IllegalStateException("Vault group count unavailable")
+            cursor.getInt(0)
+        }
+    }
+
     // --- Entries CRUD ---
 
     fun insertOrUpdateEntry(entry: VaultEntryEntity): Boolean = synchronized(this) {
@@ -645,6 +656,17 @@ class SecurityVaultDao private constructor(
     }
 
     /** Returns app-only bookmarks keyed by the stable KDBX entry UUID. */
+    /** Strict count used before import; never treat a query failure as an empty vault. */
+    fun getEntryCountOrThrow(): Int = synchronized(this) {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_ENTRIES}",
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) throw IllegalStateException("Vault entry count unavailable")
+            cursor.getInt(0)
+        }
+    }
+
     fun getBookmarkedEntryUuids(): Set<String> = synchronized(this) {
         val result = LinkedHashSet<String>()
         try {
@@ -808,10 +830,21 @@ class SecurityVaultDao private constructor(
     fun replaceAllWith(
         groups: List<VaultGroupEntity>,
         entries: List<VaultEntryEntity>,
-        attachments: List<VaultAttachmentEntity>
+        attachments: List<VaultAttachmentEntity>,
+        allowReplaceExisting: Boolean = false
     ): Boolean = synchronized(this) {
         try {
             dbHelper.writableDatabase.transaction {
+                val existingEntries = rawQuery(
+                    "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_ENTRIES}", null
+                ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+                val existingGroups = rawQuery(
+                    "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_GROUPS}", null
+                ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+                if (!allowReplaceExisting && (existingEntries > 0 || existingGroups > 1)) {
+                    throw IllegalStateException("Replacing a populated Security Vault requires explicit confirmation")
+                }
+
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_ATTACHMENTS}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_ENTRIES}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_GROUPS}")

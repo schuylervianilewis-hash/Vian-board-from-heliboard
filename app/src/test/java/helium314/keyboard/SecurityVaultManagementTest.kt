@@ -233,10 +233,23 @@ class SecurityVaultManagementTest {
         // KDBX replacement is keyed by entry UUID. Matching bookmarks survive; orphaned ones are pruned.
         val importedFirst = first.copy(title = "First imported")
         val importedThird = VaultEntryEntity("bookmark-3", root.groupUuid, "Third")
-        assertTrue(dao.replaceAllWith(listOf(root), listOf(importedFirst, importedThird), emptyList()))
+        assertTrue(dao.replaceAllWith(listOf(root), listOf(importedFirst, importedThird), emptyList(), allowReplaceExisting = true))
         assertEquals(setOf("bookmark-1"), dao.getBookmarkedEntryUuids())
         assertEquals("First imported", dao.getEntry("bookmark-1")?.title)
         assertNotNull(dao.getEntry("bookmark-3"))
+    }
+
+    @Test
+    fun populatedVaultReplacementRequiresExplicitConfirmation() {
+        val root = dao.ensureRootGroup()
+        val entry = VaultEntryEntity("protected-entry", root.groupUuid, "Keep me")
+        assertTrue(dao.insertOrUpdateEntry(entry))
+
+        assertFalse(dao.replaceAllWith(listOf(root), emptyList(), emptyList()))
+        assertNotNull(dao.getEntry("protected-entry"))
+
+        assertTrue(dao.replaceAllWith(listOf(root), emptyList(), emptyList(), allowReplaceExisting = true))
+        assertNull(dao.getEntry("protected-entry"))
     }
 
     @Test
