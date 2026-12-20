@@ -147,7 +147,7 @@ fun SecurityVaultScreen(
     var isProcessing by remember { mutableStateOf(false) }
 
     var showSyncDiffSheet by rememberSaveable { mutableStateOf(false) }
-    var showReplaceConfirmation by rememberSaveable { mutableStateOf(false) }
+    var showReplaceConfirmation by remember { mutableStateOf(false) }
     var pendingReplacePreview by remember { mutableStateOf<KdbxRepository.ImportResult?>(null) }
     var vaultReadError by remember { mutableStateOf(false) }
     var vaultKeyMissing by remember { mutableStateOf(false) }
@@ -813,6 +813,7 @@ fun SecurityVaultScreen(
         AlertDialog(
             onDismissRequest = {
                 showReplaceConfirmation = false
+                pendingReplacePreview = null
                 showPasswordDialog = true
             },
             title = { Text("Replace existing Security Vault?") },
