@@ -20,6 +20,8 @@ import java.util.concurrent.Executors
 @RequiresApi(Build.VERSION_CODES.O)
 class VianboardAutofillService:AutofillService() {
     override fun onFillRequest(request:FillRequest,cancellationSignal:CancellationSignal,callback:FillCallback) {
+        // A cancelled fill must revoke the short-lived process-local authorization grant.
+        cancellationSignal.setOnCancelListener { AutofillAuthorizationManager.clear() }
         executor.execute {
             if(cancellationSignal.isCanceled){callback.onSuccess(null);return@execute}
             try {

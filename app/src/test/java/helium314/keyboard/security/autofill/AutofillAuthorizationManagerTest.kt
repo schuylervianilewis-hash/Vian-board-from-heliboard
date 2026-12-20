@@ -18,6 +18,14 @@ class AutofillAuthorizationManagerTest {
         AutofillAuthorizationManager.clear()
     }
 
+    @Test fun authorizationExpiresAfterThirtySeconds() {
+        AutofillAuthorizationManager.clear()
+        assertTrue(AutofillAuthorizationManager.grantAt(7L, 1_000L))
+        assertTrue(AutofillAuthorizationManager.isAuthorizedAt(7L, 30_999L))
+        assertFalse(AutofillAuthorizationManager.isAuthorizedAt(7L, 31_000L))
+        AutofillAuthorizationManager.clear()
+    }
+
     @Test fun invalidLockoutStateCannotGrantAuthorization() {
         AutofillAuthorizationManager.clear()
         assertFalse(AutofillAuthorizationManager.grant(-1L))

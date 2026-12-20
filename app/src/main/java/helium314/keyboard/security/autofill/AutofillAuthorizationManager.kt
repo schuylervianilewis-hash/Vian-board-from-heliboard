@@ -7,20 +7,29 @@ internal object AutofillAuthorizationManager {
     @Volatile private var expiresAt=0L
     @Volatile private var generationAtGrant=-1L
     @Synchronized
-    fun grant(lockoutGeneration:Long):Boolean {
+    fun grant(lockoutGeneration:Long):Boolean =
+        grantAt(lockoutGeneration, SystemClock.elapsedRealtime())
+
+    @Synchronized
+    internal fun grantAt(lockoutGeneration:Long, nowElapsedMs:Long):Boolean {
         if(lockoutGeneration<0L){clear();return false}
         generationAtGrant=lockoutGeneration
-        expiresAt=SystemClock.elapsedRealtime()+WINDOW_MS
+        expiresAt=nowElapsedMs+WINDOW_MS
         return true
     }
+
     @Synchronized
-    fun isAuthorized(currentLockoutGeneration:Long):Boolean {
+    fun isAuthorized(currentLockoutGeneration:Long):Boolean =
+        isAuthorizedAt(currentLockoutGeneration, SystemClock.elapsedRealtime())
+
+    @Synchronized
+    internal fun isAuthorizedAt(currentLockoutGeneration:Long, nowElapsedMs:Long):Boolean {
         val expiry=expiresAt
         if(expiry==0L||currentLockoutGeneration<0L||currentLockoutGeneration!=generationAtGrant) {
             clear()
             return false
         }
-        if(SystemClock.elapsedRealtime()<expiry) return true
+        if(nowElapsedMs<expiry) return true
         clear()
         return false
     }
