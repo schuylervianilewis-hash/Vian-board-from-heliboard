@@ -97,7 +97,7 @@ fun BackupRestoreScreen(
 
     var showKdbxExportPasswordDialog by rememberSaveable { mutableStateOf(false) }
     var showKdbxImportPasswordDialog by rememberSaveable { mutableStateOf(false) }
-    var showKdbxReplaceConfirmation by rememberSaveable { mutableStateOf(false) }
+    var showKdbxReplaceConfirmation by remember { mutableStateOf(false) }
     var pendingKdbxReplacePreview by remember { mutableStateOf<KdbxRepository.ImportResult?>(null) }
     var pendingKdbxExportUri by rememberSaveable(stateSaver = NullableUriSaver) { mutableStateOf<Uri?>(null) }
     var pendingKdbxImportUri by rememberSaveable(stateSaver = NullableUriSaver) { mutableStateOf<Uri?>(null) }
@@ -636,7 +636,6 @@ fun BackupRestoreScreen(
     }
 
     if (showKdbxImportPasswordDialog && pendingKdbxImportUri != null) {
-        val importUri = pendingKdbxImportUri!!
         AlertDialog(
             onDismissRequest = {
                 if (!isKdbxProcessing) {
