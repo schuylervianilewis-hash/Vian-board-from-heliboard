@@ -14,6 +14,11 @@ import java.util.UUID
  * Provides optimized, indexed queries for in-keyboard auto-matching,
  * folder tree rendering, and full CRUD operations in Settings.
  */
+sealed class VaultReadResult<out T> {
+    data class Success<T>(val value: T) : VaultReadResult<T>()
+    data class Failure(val cause: Throwable) : VaultReadResult<Nothing>()
+}
+
 class SecurityVaultDao private constructor(
     private val context: Context,
     private val dbHelper: SecurityVaultDatabase
@@ -404,6 +409,27 @@ class SecurityVaultDao private constructor(
         return result
     }
 
+    fun getAllGroupsResult(): VaultReadResult<List<VaultGroupEntity>> = synchronized(this) {
+        if (dbHelper.isRecoveryRequired()) {
+            return VaultReadResult.Failure(IllegalStateException("Previously initialized Security Vault database is missing"))
+        }
+        try {
+            val result = mutableListOf<VaultGroupEntity>()
+            dbHelper.readableDatabase.query(
+                SecurityVaultDatabase.TABLE_GROUPS, null, null, null, null, null,
+                "${SecurityVaultDatabase.COLUMN_GROUP_NAME} ASC"
+            ).use { cursor ->
+                while (cursor.moveToNext()) result.add(parseGroup(cursor))
+            }
+            VaultReadResult.Success(result)
+        } catch (t: Throwable) {
+            LogCatcher.log('E', TAG, "Strict getAllGroups read failed: ${t.message}", t)
+            VaultReadResult.Failure(t)
+        }
+    }
+
+    fun isRecoveryRequired(): Boolean = dbHelper.isRecoveryRequired()
+
     fun getChildGroups(parentGroupUuid: String?): List<VaultGroupEntity> = synchronized(this) {
         val result = mutableListOf<VaultGroupEntity>()
         try {
@@ -566,6 +592,25 @@ class SecurityVaultDao private constructor(
         return result
     }
 
+    fun getAllEntriesResult(): VaultReadResult<List<VaultEntryEntity>> = synchronized(this) {
+        if (dbHelper.isRecoveryRequired()) {
+            return VaultReadResult.Failure(IllegalStateException("Previously initialized Security Vault database is missing"))
+        }
+        try {
+            val result = mutableListOf<VaultEntryEntity>()
+            dbHelper.readableDatabase.query(
+                SecurityVaultDatabase.TABLE_ENTRIES, null, null, null, null, null,
+                "${SecurityVaultDatabase.COLUMN_ENTRY_TITLE} COLLATE NOCASE ASC"
+            ).use { cursor ->
+                while (cursor.moveToNext()) result.add(parseEntry(cursor))
+            }
+            VaultReadResult.Success(result)
+        } catch (t: Throwable) {
+            LogCatcher.log('E', TAG, "Strict getAllEntries read failed: ${t.message}", t)
+            VaultReadResult.Failure(t)
+        }
+    }
+
     fun getEntriesByGroup(groupUuid: String): List<VaultEntryEntity> = synchronized(this) {
         val result = mutableListOf<VaultEntryEntity>()
         try {
@@ -682,6 +727,26 @@ class SecurityVaultDao private constructor(
             LogCatcher.log('E', TAG, "getBookmarkedEntryUuids error: ${t.message}", t)
         }
         result
+    }
+
+    fun getBookmarkedEntryUuidsResult(): VaultReadResult<Set<String>> = synchronized(this) {
+        if (dbHelper.isRecoveryRequired()) {
+            return VaultReadResult.Failure(IllegalStateException("Previously initialized Security Vault database is missing"))
+        }
+        try {
+            val result = LinkedHashSet<String>()
+            dbHelper.readableDatabase.query(
+                SecurityVaultDatabase.TABLE_BOOKMARKS,
+                arrayOf(SecurityVaultDatabase.COLUMN_BOOKMARK_ENTRY_UUID),
+                null, null, null, null, null
+            ).use { cursor ->
+                while (cursor.moveToNext()) result.add(cursor.getString(0))
+            }
+            VaultReadResult.Success(result)
+        } catch (t: Throwable) {
+            LogCatcher.log('E', TAG, "Strict bookmark read failed: ${t.message}", t)
+            VaultReadResult.Failure(t)
+        }
     }
 
     fun setEntryBookmarked(entryUuid: String, bookmarked: Boolean): Boolean = synchronized(this) {
@@ -894,6 +959,7 @@ class SecurityVaultDao private constructor(
                         "(SELECT ${SecurityVaultDatabase.COLUMN_ENTRY_UUID} FROM ${SecurityVaultDatabase.TABLE_ENTRIES})"
                 )
             }
+            dbHelper.markRecovered()
             LogCatcher.log('I', TAG, "Bulk replaced vault data: ${groups.size} groups, ${entries.size} entries, ${attachments.size} attachments")
             notifyDataChanged()
             return true
@@ -917,6 +983,7 @@ class SecurityVaultDao private constructor(
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_GROUPS}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_BOOKMARKS}")
             }
+            dbHelper.markRecovered()
             LogCatcher.log('I', TAG, "Security Vault database completely cleared")
             notifyDataChanged()
             return true

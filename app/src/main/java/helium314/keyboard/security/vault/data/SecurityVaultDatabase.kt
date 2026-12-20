@@ -14,8 +14,22 @@ import java.io.File
  */
 class SecurityVaultDatabase private constructor(
     context: Context,
-    dbPath: String
+    dbPath: String,
+    private var recoveryRequiredAfterMissingDb: Boolean
 ) : SQLiteOpenHelper(context, dbPath, null, DATABASE_VERSION) {
+
+    private val appContext = context.applicationContext
+
+    fun isRecoveryRequired(): Boolean = recoveryRequiredAfterMissingDb
+
+    fun markRecovered() {
+        recoveryRequiredAfterMissingDb = false
+        runCatching {
+            File(appContext.noBackupFilesDir, INITIALIZED_MARKER_NAME).writeText("initialized")
+        }.onFailure {
+            LogCatcher.log('W', TAG, "Could not update Security Vault initialization marker: ${it.message}")
+        }
+    }
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -32,6 +46,11 @@ class SecurityVaultDatabase private constructor(
         db.execSQL(CREATE_INDEX_ENTRIES_URL_PKG)
         db.execSQL(CREATE_INDEX_ENTRIES_UPDATED)
         db.execSQL(CREATE_INDEX_ATTACHMENTS_ENTRY)
+        runCatching {
+            File(appContext.noBackupFilesDir, INITIALIZED_MARKER_NAME).writeText("initialized")
+        }.onFailure {
+            LogCatcher.log('W', TAG, "Could not write Security Vault initialization marker: ${it.message}")
+        }
         LogCatcher.log('I', TAG, "Security Vault sandbox database created successfully")
     }
 
@@ -52,6 +71,7 @@ class SecurityVaultDatabase private constructor(
 
     companion object {
         private const val TAG = "SecurityVaultDatabase"
+        private const val INITIALIZED_MARKER_NAME = "security_vault_initialized.marker"
         const val DATABASE_NAME = "security_vault.db"
         const val DATABASE_VERSION = 3
 
@@ -159,7 +179,13 @@ class SecurityVaultDatabase private constructor(
                         noBackupDir.mkdirs()
                     }
                     val dbFile = File(noBackupDir, DATABASE_NAME)
-                    SecurityVaultDatabase(context.applicationContext, dbFile.absolutePath).also {
+                    val wasPreviouslyInitialized = File(noBackupDir, INITIALIZED_MARKER_NAME).exists()
+                    val missingPreviouslyInitializedDb = wasPreviouslyInitialized && !dbFile.exists()
+                    SecurityVaultDatabase(
+                        context.applicationContext,
+                        dbFile.absolutePath,
+                        missingPreviouslyInitializedDb
+                    ).also {
                         instance = it
                     }
                 }
