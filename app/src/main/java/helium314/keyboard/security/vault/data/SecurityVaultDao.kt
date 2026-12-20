@@ -863,6 +863,7 @@ class SecurityVaultDao private constructor(
     ): Boolean = synchronized(this) {
         var snapshotCreatedForThisImport = false
         var replacementTransactionStarted = false
+        var replacementTransactionCommitted = false
         try {
             val preflightDb = dbHelper.writableDatabase
             val existingEntries = preflightDb.rawQuery(
@@ -953,6 +954,7 @@ class SecurityVaultDao private constructor(
                         "(SELECT ${SecurityVaultDatabase.COLUMN_ENTRY_UUID} FROM ${SecurityVaultDatabase.TABLE_ENTRIES})"
                 )
             }
+            replacementTransactionCommitted = true
             dbHelper.markRecovered()
             LogCatcher.log('I', TAG, "Security Vault data replacement committed")
             notifyDataChanged()
@@ -963,7 +965,7 @@ class SecurityVaultDao private constructor(
                 if (!restored) {
                     LogCatcher.log('E', TAG, "Security Vault pre-import rollback restore failed")
                 }
-            } else if (replacementTransactionStarted) {
+            } else if (replacementTransactionStarted && !replacementTransactionCommitted) {
                 // No populated local vault existed to snapshot; remove any newly staged files.
                 attachments.forEach { attachment ->
                     runCatching {
