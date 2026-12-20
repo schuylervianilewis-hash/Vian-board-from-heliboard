@@ -118,8 +118,8 @@ jobs:
           rm -rf app/src/main/assets/rhvoice_tts
           echo "Verified: No bundled model or TTS voice archives in assets (pure post-install user import pipeline)"
 
-      - name: Run RHVoice TTS integration tests
-        run: ./gradlew testDebugUnitTest --tests helium314.keyboard.tts.TtsIntegrationTest --tests helium314.keyboard.VaultLockoutTest --tests helium314.keyboard.latin.AutofillProcessIsolationTest --tests helium314.keyboard.security.autofill.AutofillAuthorizationManagerTest --tests helium314.keyboard.security.autofill.AutofillMatchPolicyTest --tests helium314.keyboard.security.autofill.AutofillStructureParserTest --stacktrace
+      - name: Run focused TTS, Autofill, and Security Vault tests
+        run: ./gradlew testDebugUnitTest --tests helium314.keyboard.tts.TtsIntegrationTest --tests helium314.keyboard.VaultLockoutTest --tests helium314.keyboard.latin.AutofillProcessIsolationTest --tests helium314.keyboard.security.autofill.AutofillAuthorizationManagerTest --tests helium314.keyboard.security.autofill.AutofillMatchPolicyTest --tests helium314.keyboard.security.autofill.AutofillStructureParserTest --tests helium314.keyboard.SecurityVaultManagementTest --stacktrace
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug --stacktrace
