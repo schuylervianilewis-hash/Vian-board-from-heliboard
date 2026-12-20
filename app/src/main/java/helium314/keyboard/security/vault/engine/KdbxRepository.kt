@@ -64,7 +64,12 @@ object KdbxRepository {
         val success: Boolean,
         val groupCount: Int = 0,
         val entryCount: Int = 0,
-        val errorMessage: String? = null
+        val errorMessage: String? = null,
+        val requiresConfirmation: Boolean = false,
+        val attachmentCount: Int = 0,
+        val existingEntryCount: Int = 0,
+        val existingGroupCount: Int = 0,
+        val existingAttachmentCount: Int = 0
     )
 
     /**
@@ -87,7 +92,7 @@ object KdbxRepository {
         return try {
             context.contentResolver.openInputStream(keyFileUri)?.use { it.readBytes() }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "Failed to read key file from $keyFileUri: ${t.message}", t)
+            LogCatcher.log('E', TAG, "KDBX key-file read failed")
             null
         }
     }
@@ -99,7 +104,8 @@ object KdbxRepository {
         context: Context,
         uri: Uri,
         masterPassword: CharArray,
-        keyFileUri: Uri? = null
+        keyFileUri: Uri? = null,
+        allowReplaceExisting: Boolean = false
     ): ImportResult {
         var inputStream: InputStream? = null
         var keyFileBytes: ByteArray? = null
@@ -116,39 +122,75 @@ object KdbxRepository {
             val db = KeePassDatabase.decode(inputStream, credentials)
             val dbBinaries = db.binaries
 
+            val rootGroup = db.content.group
+            val previewCounts = countGroupTree(rootGroup, dbBinaries)
+            val dao = SecurityVaultDao.getInstance(context)
+            val existingEntryCount = dao.getEntryCountOrThrow()
+            val existingGroupCount = dao.getGroupCountOrThrow()
+            val existingAttachmentCount = dao.getAttachmentCountOrThrow()
+            if (!allowReplaceExisting && (existingEntryCount > 0 || existingGroupCount > 0 || existingAttachmentCount > 0)) {
+                return ImportResult(
+                    success = false,
+                    groupCount = previewCounts.first,
+                    entryCount = previewCounts.second,
+                    requiresConfirmation = true,
+                    attachmentCount = previewCounts.third,
+                    existingEntryCount = existingEntryCount,
+                    existingGroupCount = existingGroupCount,
+                    existingAttachmentCount = existingAttachmentCount
+                )
+            }
+
             val groups = mutableListOf<VaultGroupEntity>()
             val entries = mutableListOf<VaultEntryEntity>()
             val attachments = mutableListOf<VaultAttachmentEntity>()
 
-            // Traverse the tree recursively starting from root group
-            val rootGroup = db.content.group
+            // Traverse only after the user has confirmed replacing existing local data.
             traverseGroup(rootGroup, parentUuid = null, dbBinaries, groups, entries, attachments)
 
-            // Atomically replace sandbox database
-            val dao = SecurityVaultDao.getInstance(context)
-            val replaced = dao.replaceAllWith(groups, entries, attachments)
+            // Atomically replace sandbox database. The DAO repeats the guard inside its transaction.
+            val replaced = dao.replaceAllWith(groups, entries, attachments, allowReplaceExisting)
 
             if (replaced) {
-                LogCatcher.log('I', TAG, "KDBX import successful: ${groups.size} groups, ${entries.size} entries, ${attachments.size} attachments")
+                LogCatcher.log('I', TAG, "KDBX import completed")
                 return ImportResult(
                     success = true,
                     groupCount = groups.size,
-                    entryCount = entries.size
+                    entryCount = entries.size,
+                    attachmentCount = attachments.size
                 )
             } else {
                 return ImportResult(false, errorMessage = "Failed to commit database to local sandbox")
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "KDBX import error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "KDBX import failed")
             return ImportResult(false, errorMessage = t.message ?: "Invalid master password / key file or corrupted database")
         } finally {
             VaultCryptoManager.zeroize(keyFileBytes)
             try {
                 inputStream?.close()
             } catch (e: Exception) {
-                LogCatcher.log('W', TAG, "Failed to close KDBX import stream: ${e.message}")
+                LogCatcher.log('W', TAG, "KDBX import stream close failed")
             }
         }
+    }
+
+    private fun countGroupTree(
+        group: Group,
+        dbBinaries: Map<ByteString, BinaryData>
+    ): Triple<Int, Int, Int> {
+        var groupCount = 1
+        var entryCount = group.entries.size
+        var attachmentCount = group.entries.sumOf { entry ->
+            entry.binaries.count { binaryReference -> dbBinaries.containsKey(binaryReference.hash) }
+        }
+        for (child in group.groups) {
+            val childCounts = countGroupTree(child, dbBinaries)
+            groupCount += childCounts.first
+            entryCount += childCounts.second
+            attachmentCount += childCounts.third
+        }
+        return Triple(groupCount, entryCount, attachmentCount)
     }
 
     private fun traverseGroup(
@@ -230,7 +272,7 @@ object KdbxRepository {
                 val rawBytes = try {
                     binData.getContent()
                 } catch (t: Throwable) {
-                    LogCatcher.log('W', TAG, "Failed to read attachment '${binRef.name}': ${t.message}")
+                    LogCatcher.log('W', TAG, "KDBX attachment read failed")
                     null
                 } ?: continue
                 try {
@@ -247,7 +289,7 @@ object KdbxRepository {
                         )
                     )
                 } catch (t: Throwable) {
-                    LogCatcher.log('E', TAG, "Failed to encrypt attachment '${binRef.name}': ${t.message}", t)
+                    LogCatcher.log('E', TAG, "KDBX attachment encryption failed")
                 } finally {
                     VaultCryptoManager.zeroize(rawBytes)
                 }
@@ -308,7 +350,7 @@ object KdbxRepository {
                     KeePassDatabase.decode(stream, credentials)
                 }
             } catch (e: Exception) {
-                LogCatcher.log('W', TAG, "Could not decode existing KDBX for non-destructive export, creating new database: ${e.message}")
+                LogCatcher.log('W', TAG, "Existing KDBX decode failed; export will create a new database")
                 null
             }
 
@@ -333,10 +375,10 @@ object KdbxRepository {
                 ?: return false
 
             db.encode(outputStream)
-            LogCatcher.log('I', TAG, "Exported ${allEntries.size} entries and ${binariesToAttach.size} attachments to KDBX (non-destructive=${existingDb != null})")
+            LogCatcher.log('I', TAG, "KDBX export completed")
             return true
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "KDBX export error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "KDBX export failed")
             return false
         } finally {
             VaultCryptoManager.zeroize(keyFileBytes)
@@ -346,7 +388,7 @@ object KdbxRepository {
             try {
                 outputStream?.close()
             } catch (e: Exception) {
-                LogCatcher.log('W', TAG, "Failed to close KDBX export stream: ${e.message}")
+                LogCatcher.log('W', TAG, "KDBX export stream close failed")
             }
         }
     }
@@ -396,7 +438,7 @@ object KdbxRepository {
                         }
                     }
                 } catch (t: Throwable) {
-                    LogCatcher.log('W', TAG, "Failed to restore custom fields for entry ${e.entryUuid}: ${t.message}")
+                    LogCatcher.log('W', TAG, "KDBX custom-field restore failed")
                 }
             }
 

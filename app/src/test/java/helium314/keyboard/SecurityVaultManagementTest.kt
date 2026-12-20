@@ -12,6 +12,8 @@ import app.keemobile.kotpass.database.KeePassDatabase
 import app.keemobile.kotpass.database.decode
 import helium314.keyboard.latin.R
 import helium314.keyboard.security.vault.data.SecurityVaultDao
+import helium314.keyboard.security.vault.data.SecurityVaultDatabase
+import helium314.keyboard.security.vault.data.VaultReadResult
 import helium314.keyboard.security.vault.data.VaultAttachmentEntity
 import helium314.keyboard.security.vault.data.VaultEntryEntity
 import helium314.keyboard.security.vault.data.VaultGroupEntity
@@ -149,6 +151,8 @@ class SecurityVaultManagementTest {
         val keepEntry = VaultEntryEntity("e-keep", keepFolder.groupUuid, "Keep Secret")
         assertTrue(dao.insertOrUpdateEntry(nestedEntry))
         assertTrue(dao.insertOrUpdateEntry(keepEntry))
+        assertTrue(dao.setEntryBookmarked(nestedEntry.entryUuid, true))
+        assertTrue(dao.setEntryBookmarked(keepEntry.entryUuid, true))
 
         // > 128 KB triggers offloaded FILE:<uuid>.bin storage in vault_attachments/
         val largeEncryptedBlob = ByteArray(140 * 1024) { 0x42 }
@@ -173,6 +177,8 @@ class SecurityVaultManagementTest {
         assertNull(dao.getGroup(work.groupUuid))
         assertNull(dao.getGroup(nested.groupUuid))
         assertNull(dao.getEntry(nestedEntry.entryUuid))
+        assertFalse(nestedEntry.entryUuid in dao.getBookmarkedEntryUuids())
+        assertTrue(keepEntry.entryUuid in dao.getBookmarkedEntryUuids())
         assertFalse(offloadedFile.exists(), "Expected offloaded .bin file to be deleted recursively")
 
         // Unrelated items and canonical root must remain intact
@@ -217,6 +223,189 @@ class SecurityVaultManagementTest {
         } finally {
             exportFile.delete()
         }
+    }
+
+    @Test
+    fun bookmarksAreAppLocalAndPreserveOnlyMatchingKdbxEntryUuids() {
+        val root = dao.ensureRootGroup()
+        val first = VaultEntryEntity("bookmark-1", root.groupUuid, "First")
+        val second = VaultEntryEntity("bookmark-2", root.groupUuid, "Second")
+        assertTrue(dao.insertOrUpdateEntry(first))
+        assertTrue(dao.insertOrUpdateEntry(second))
+        assertTrue(dao.setEntryBookmarked(first.entryUuid, true))
+        assertTrue(dao.setEntryBookmarked(second.entryUuid, true))
+        assertEquals(setOf("bookmark-1", "bookmark-2"), dao.getBookmarkedEntryUuids())
+
+        // KDBX replacement is keyed by entry UUID. Matching bookmarks survive; orphaned ones are pruned.
+        val importedFirst = first.copy(title = "First imported")
+        val importedThird = VaultEntryEntity("bookmark-3", root.groupUuid, "Third")
+        assertTrue(dao.replaceAllWith(listOf(root), listOf(importedFirst, importedThird), emptyList(), allowReplaceExisting = true))
+        assertEquals(setOf("bookmark-1"), dao.getBookmarkedEntryUuids())
+        assertEquals("First imported", dao.getEntry("bookmark-1")?.title)
+        assertNotNull(dao.getEntry("bookmark-3"))
+    }
+
+    @Test
+    fun missingPreviouslyInitializedDatabaseIsNotReportedAsEmpty() {
+        dao.ensureRootGroup()
+        assertFalse(dao.isRecoveryRequired())
+
+        SecurityVaultDao.resetInstance()
+        val databaseFile = File(context.noBackupFilesDir, SecurityVaultDatabase.DATABASE_NAME)
+        databaseFile.delete()
+        File(databaseFile.absolutePath + "-wal").delete()
+        File(databaseFile.absolutePath + "-shm").delete()
+
+        dao = SecurityVaultDao.getInstance(context)
+        assertTrue(dao.isRecoveryRequired())
+        assertTrue(dao.getAllGroupsResult() is VaultReadResult.Failure)
+        assertTrue(dao.getAllEntriesResult() is VaultReadResult.Failure)
+
+        // Opening the newly created empty database must not erase the recovery-required state.
+        assertEquals(0, dao.getEntryCountOrThrow())
+        SecurityVaultDao.resetInstance()
+        dao = SecurityVaultDao.getInstance(context)
+        assertTrue(dao.isRecoveryRequired())
+        assertTrue(dao.getAllEntriesResult() is VaultReadResult.Failure)
+    }
+
+    @Test
+    fun populatedVaultReplacementRequiresExplicitConfirmation() {
+        val root = dao.ensureRootGroup()
+        val entry = VaultEntryEntity("protected-entry", root.groupUuid, "Keep me")
+        assertTrue(dao.insertOrUpdateEntry(entry))
+
+        assertFalse(dao.replaceAllWith(listOf(root), emptyList(), emptyList()))
+        assertNotNull(dao.getEntry("protected-entry"))
+
+        assertTrue(dao.replaceAllWith(listOf(root), emptyList(), emptyList(), allowReplaceExisting = true))
+        assertNull(dao.getEntry("protected-entry"))
+    }
+
+    @Test
+    fun kdbxImportRequiresConfirmationAndCanRestorePreImportData() {
+        val root = dao.ensureRootGroup()
+        val externalEntryUuid = java.util.UUID.randomUUID().toString()
+        val localOnlyUuid = java.util.UUID.randomUUID().toString()
+        val externalEntry = VaultEntryEntity(externalEntryUuid, root.groupUuid, "External entry")
+        assertTrue(dao.insertOrUpdateEntry(externalEntry))
+
+        val exportFile = File(context.cacheDir, "vault_import_confirmation.kdbx")
+        val password = "import-confirmation-password".toCharArray()
+        try {
+            assertTrue(KdbxRepository.exportToUri(context, Uri.fromFile(exportFile), password))
+            val localOnly = VaultEntryEntity(localOnlyUuid, root.groupUuid, "Local only")
+            assertTrue(dao.insertOrUpdateEntry(localOnly))
+
+            val wrongPassword = "not-the-correct-password".toCharArray()
+            try {
+                val wrongPasswordResult = KdbxRepository.importFromUri(
+                    context, Uri.fromFile(exportFile), wrongPassword
+                )
+                assertFalse(wrongPasswordResult.success)
+                assertNotNull(dao.getEntry(localOnly.entryUuid))
+            } finally {
+                wrongPassword.fill('\u0000')
+            }
+
+            val preview = KdbxRepository.importFromUri(context, Uri.fromFile(exportFile), password)
+            assertTrue(preview.requiresConfirmation)
+            assertEquals(1, preview.entryCount)
+            assertEquals(0, preview.attachmentCount)
+            assertEquals(2, preview.existingEntryCount)
+            assertEquals(0, preview.existingAttachmentCount)
+            assertNotNull(dao.getEntry(localOnly.entryUuid))
+
+            val imported = KdbxRepository.importFromUri(
+                context,
+                Uri.fromFile(exportFile),
+                password,
+                allowReplaceExisting = true
+            )
+            assertTrue(imported.success, imported.errorMessage ?: "Confirmed KDBX import failed")
+            assertNotNull(dao.getEntry(externalEntryUuid))
+            assertNull(dao.getEntry(localOnlyUuid))
+            assertTrue(dao.hasPreImportSnapshot())
+
+            assertTrue(dao.restorePreImportSnapshot())
+            assertNotNull(dao.getEntry(localOnlyUuid))
+            assertNotNull(dao.getEntry(externalEntryUuid))
+        } finally {
+            exportFile.delete()
+            password.fill('\u0000')
+        }
+    }
+
+    @Test
+    fun failedReplacementRollsBackAndPreservesExistingVaultRecordsAndAttachments() {
+        val root = dao.ensureRootGroup()
+        val existingUuid = java.util.UUID.randomUUID().toString()
+        val attachmentUuid = java.util.UUID.randomUUID().toString()
+        val existing = VaultEntryEntity(existingUuid, root.groupUuid, "Keep after rollback")
+        assertTrue(dao.insertOrUpdateEntry(existing))
+
+        val originalBlob = ByteArray(128 * 1024 + 1) { 0x11.toByte() }
+        val replacementBlob = ByteArray(128 * 1024 + 1) { 0x22.toByte() }
+        assertTrue(
+            dao.insertOrUpdateAttachment(
+                VaultAttachmentEntity(
+                    attachmentUuid,
+                    existingUuid,
+                    "original.bin",
+                    "application/octet-stream",
+                    originalBlob
+                )
+            )
+        )
+
+        val importedEntryUuid = java.util.UUID.randomUUID().toString()
+        val importedEntry = VaultEntryEntity(importedEntryUuid, root.groupUuid, "Replacement entry")
+        val invalidAttachment = VaultAttachmentEntity(
+            attachmentUuid,
+            "missing-entry",
+            "replacement.bin",
+            "application/octet-stream",
+            replacementBlob
+        )
+
+        assertFalse(
+            dao.replaceAllWith(
+                listOf(root),
+                listOf(importedEntry),
+                listOf(invalidAttachment),
+                allowReplaceExisting = true
+            )
+        )
+        assertNotNull(dao.getEntry(existingUuid))
+        assertNull(dao.getEntry(importedEntryUuid))
+        val restoredAttachment = dao.getAttachment(attachmentUuid)
+        assertNotNull(restoredAttachment)
+        assertTrue(restoredAttachment!!.dataBlobEncrypted!!.contentEquals(originalBlob))
+        assertTrue(dao.hasPreImportSnapshot())
+    }
+
+    @Test
+    fun confirmedReplacementCreatesRestorablePreImportSnapshot() {
+        val root = dao.ensureRootGroup()
+        val original = VaultEntryEntity("snapshot-entry", root.groupUuid, "Original")
+        assertTrue(dao.insertOrUpdateEntry(original))
+
+        val replacementRoot = root.copy(name = "Replacement")
+        val replacement = VaultEntryEntity("replacement-entry", root.groupUuid, "Replacement entry")
+        assertTrue(
+            dao.replaceAllWith(
+                listOf(replacementRoot),
+                listOf(replacement),
+                emptyList(),
+                allowReplaceExisting = true
+            )
+        )
+        assertTrue(dao.hasPreImportSnapshot())
+        assertNotNull(dao.getEntry("replacement-entry"))
+
+        assertTrue(dao.restorePreImportSnapshot())
+        assertNotNull(dao.getEntry("snapshot-entry"))
+        assertNull(dao.getEntry("replacement-entry"))
     }
 
     @Test

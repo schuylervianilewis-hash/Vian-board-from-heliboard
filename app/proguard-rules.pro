@@ -2,6 +2,12 @@
 -keepclasseswithmembers,includedescriptorclasses class * {
     native <methods>;
 }
+
+# RHVoice JNI calls these methods by name from native code. Keep the callback
+# contract and every implementation through shrinking as well as obfuscation.
+-keep class helium314.keyboard.tts.RhVoiceNativeBridge { *; }
+-keep interface helium314.keyboard.tts.RhVoiceNativeBridge$SynthesisStreamCallback { *; }
+-keep class * implements helium314.keyboard.tts.RhVoiceNativeBridge$SynthesisStreamCallback { *; }
 -keep class com.android.inputmethod.latin.utils.WordInputEventForPersonalization { *; }
 -keep class org.futo.voiceinput.whisper.** { *; }
 -keep class helium314.keyboard.latin.voice.WhisperEngine { *; }

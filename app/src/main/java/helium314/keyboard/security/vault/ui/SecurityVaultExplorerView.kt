@@ -37,6 +37,7 @@ import helium314.keyboard.latin.utils.LogCatcher
 import helium314.keyboard.latin.utils.ResourceUtils
 import helium314.keyboard.security.VaultSessionManager
 import helium314.keyboard.security.vault.data.SecurityVaultDao
+import helium314.keyboard.security.vault.data.VaultReadResult
 import helium314.keyboard.security.vault.data.VaultEntryEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +57,7 @@ class SecurityVaultExplorerView @JvmOverloads constructor(
 ) : LinearLayout(context, attrs, defStyle), SecurityVaultDao.Listener {
 
     private lateinit var topBar: LinearLayout
+    private lateinit var chipFavorites: TextView
     private lateinit var chipAll: TextView
     private lateinit var chipRecent: TextView
     private lateinit var chipFolders: TextView
@@ -74,6 +76,8 @@ class SecurityVaultExplorerView @JvmOverloads constructor(
     private var tickerJob: Job? = null
     private var basePaddingBottom = 0
     private var navBarBottomInset = 0
+    private var activeFilterMode = AccordionFolderAdapter.FilterMode.FAVORITES
+    private var vaultReadErrorMessage: String? = null
 
     private fun ensureScope(): CoroutineScope {
         if (!scope.isActive) {
@@ -101,6 +105,7 @@ class SecurityVaultExplorerView @JvmOverloads constructor(
     override fun onFinishInflate() {
         super.onFinishInflate()
         topBar = findViewById(R.id.vault_top_bar)
+        chipFavorites = findViewById(R.id.chip_filter_favorites)
         chipAll = findViewById(R.id.chip_filter_all)
         chipRecent = findViewById(R.id.chip_filter_recent)
         chipFolders = findViewById(R.id.chip_filter_folders)
@@ -119,17 +124,29 @@ class SecurityVaultExplorerView @JvmOverloads constructor(
         recyclerView.adapter = adapter
 
         // Filter pills
+        chipFavorites.setOnClickListener {
+            activeFilterMode = AccordionFolderAdapter.FilterMode.FAVORITES
+            adapter.setFilterMode(activeFilterMode)
+            updateChipHighlight(chipFavorites)
+            updateEmptyState()
+        }
         chipAll.setOnClickListener {
-            adapter.setFilterMode(AccordionFolderAdapter.FilterMode.ALL)
+            activeFilterMode = AccordionFolderAdapter.FilterMode.ALL
+            adapter.setFilterMode(activeFilterMode)
             updateChipHighlight(chipAll)
+            updateEmptyState()
         }
         chipRecent.setOnClickListener {
-            adapter.setFilterMode(AccordionFolderAdapter.FilterMode.RECENT)
+            activeFilterMode = AccordionFolderAdapter.FilterMode.RECENT
+            adapter.setFilterMode(activeFilterMode)
             updateChipHighlight(chipRecent)
+            updateEmptyState()
         }
         chipFolders.setOnClickListener {
-            adapter.setFilterMode(AccordionFolderAdapter.FilterMode.FOLDERS)
+            activeFilterMode = AccordionFolderAdapter.FilterMode.FOLDERS
+            adapter.setFilterMode(activeFilterMode)
             updateChipHighlight(chipFolders)
+            updateEmptyState()
         }
 
         btnSortToggle.setOnClickListener {
@@ -142,7 +159,7 @@ class SecurityVaultExplorerView @JvmOverloads constructor(
             btnSortToggle.setImageResource(sortIcon)
             btnSortToggle.alpha = if (newSort == AccordionFolderAdapter.SortMode.TIME) 1f else 0.8f
         }
-        updateChipHighlight(chipAll)
+        updateChipHighlight(chipFavorites)
 
         // Closing returns to keyboard keeping the active timer while keyboard stays open; btnLock locks immediately
         btnClose.setOnClickListener {
@@ -247,7 +264,9 @@ class SecurityVaultExplorerView @JvmOverloads constructor(
     ) {
         this.keyboardActionListener = listener
         applyThemeColors()
-        updateChipHighlight(chipAll)
+        activeFilterMode = AccordionFolderAdapter.FilterMode.FAVORITES
+        adapter.setFilterMode(activeFilterMode)
+        updateChipHighlight(chipFavorites)
         loadData()
         startCountdownTicker()
         visibility = View.VISIBLE
@@ -280,20 +299,64 @@ class SecurityVaultExplorerView @JvmOverloads constructor(
     private fun loadData() {
         ensureScope().launch {
             val dao = SecurityVaultDao.getInstance(context)
-            val groups = withContext(Dispatchers.IO) { dao.getAllGroups() }
-            val entries = withContext(Dispatchers.IO) { dao.getAllEntries() }
-            val recent = withContext(Dispatchers.IO) { dao.getRecentEntries(15) }
+            val readResults = withContext(Dispatchers.IO) {
+                Triple(
+                    dao.getAllGroupsResult(),
+                    dao.getAllEntriesResult(),
+                    dao.getBookmarkedEntryUuidsResult()
+                )
+            }
+            val groupResult = readResults.first
+            val entryResult = readResults.second
+            val bookmarkResult = readResults.third
+            if (groupResult !is VaultReadResult.Success ||
+                entryResult !is VaultReadResult.Success ||
+                bookmarkResult !is VaultReadResult.Success
+            ) {
+                vaultReadErrorMessage = if (dao.isRecoveryRequired()) {
+                    "The previous Security Vault database is missing. This is not an empty vault. Restore from a trusted KDBX backup."
+                } else {
+                    "Security Vault storage could not be read. Your data has not been confirmed empty. Do not clear or replace it."
+                }
+                adapter.setData(emptyList(), emptyList(), emptyList(), emptySet())
+                updateEmptyState()
+                return@launch
+            }
 
-            adapter.setData(groups, entries, recent)
-            val isEmpty = entries.isEmpty() && groups.isEmpty()
-            emptyText.visibility = if (isEmpty) View.VISIBLE else View.GONE
-            recyclerView.visibility = if (isEmpty) View.GONE else View.VISIBLE
+            vaultReadErrorMessage = null
+            val groups = groupResult.value
+            val entries = entryResult.value
+            val bookmarks = bookmarkResult.value
+            val recent = withContext(Dispatchers.IO) { dao.getRecentEntries(15) }
+            adapter.setData(groups, entries, recent, bookmarks)
+            updateEmptyState()
         }
     }
 
     override fun onSecurityVaultDataChanged() {
         if (visibility == View.VISIBLE) {
             loadData()
+        }
+    }
+
+    private fun updateEmptyState() {
+        val readError = vaultReadErrorMessage
+        if (!readError.isNullOrBlank()) {
+            emptyText.text = readError
+            emptyText.visibility = View.VISIBLE
+            recyclerView.visibility = View.GONE
+            return
+        }
+        val hasItems = adapter.itemCount > 0
+        emptyText.visibility = if (hasItems) View.GONE else View.VISIBLE
+        recyclerView.visibility = if (hasItems) View.VISIBLE else View.GONE
+        if (!hasItems) {
+            emptyText.text = when (activeFilterMode) {
+                AccordionFolderAdapter.FilterMode.FAVORITES -> "No favorite entries yet. Bookmark entries in KDBX Vault Entries."
+                AccordionFolderAdapter.FilterMode.RECENT -> "No recently used credentials"
+                AccordionFolderAdapter.FilterMode.FOLDERS -> "No folders in Security Vault"
+                AccordionFolderAdapter.FilterMode.ALL -> "No credentials found in Security Vault"
+            }
         }
     }
 
@@ -306,7 +369,7 @@ class SecurityVaultExplorerView @JvmOverloads constructor(
             ?: Color.parseColor("#3898EC")
         val strokeWidth = (1.2 * resources.displayMetrics.density).toInt().coerceAtLeast(1)
 
-        listOf(chipAll, chipRecent, chipFolders).forEach { chip ->
+        listOf(chipFavorites, chipAll, chipRecent, chipFolders).forEach { chip ->
             if (chip == activeChip) {
                 chip.setBackgroundResource(R.drawable.bg_vault_chip_active)
                 chip.background?.mutate()?.setTint(accentFill)

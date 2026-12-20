@@ -14,8 +14,24 @@ import java.io.File
  */
 class SecurityVaultDatabase private constructor(
     context: Context,
-    dbPath: String
+    dbPath: String,
+    private var recoveryRequiredAfterMissingDb: Boolean
 ) : SQLiteOpenHelper(context, dbPath, null, DATABASE_VERSION) {
+
+    private val appContext = context.applicationContext
+
+    fun isRecoveryRequired(): Boolean = recoveryRequiredAfterMissingDb
+
+    fun markRecovered() {
+        runCatching {
+            File(appContext.noBackupFilesDir, RECOVERY_REQUIRED_MARKER_NAME).delete()
+            File(appContext.noBackupFilesDir, INITIALIZED_MARKER_NAME).writeText("initialized")
+        }.onFailure {
+            LogCatcher.log('W', TAG, "Security Vault recovery marker update failed")
+        }
+        recoveryRequiredAfterMissingDb =
+            File(appContext.noBackupFilesDir, RECOVERY_REQUIRED_MARKER_NAME).exists()
+    }
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -27,29 +43,49 @@ class SecurityVaultDatabase private constructor(
         db.execSQL(CREATE_TABLE_GROUPS)
         db.execSQL(CREATE_TABLE_ENTRIES)
         db.execSQL(CREATE_TABLE_ATTACHMENTS)
+        db.execSQL(CREATE_TABLE_BOOKMARKS)
         db.execSQL(CREATE_INDEX_ENTRIES_GROUP)
         db.execSQL(CREATE_INDEX_ENTRIES_URL_PKG)
         db.execSQL(CREATE_INDEX_ENTRIES_UPDATED)
         db.execSQL(CREATE_INDEX_ATTACHMENTS_ENTRY)
+        runCatching {
+            File(appContext.noBackupFilesDir, INITIALIZED_MARKER_NAME).writeText("initialized")
+        }.onFailure {
+            LogCatcher.log('W', TAG, "Security Vault initialization marker write failed")
+        }
         LogCatcher.log('I', TAG, "Security Vault sandbox database created successfully")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        LogCatcher.log('I', TAG, "Upgrading Security Vault database from version $oldVersion to $newVersion")
+        LogCatcher.log('I', TAG, "Security Vault database migration started")
         if (oldVersion < 2) {
             try {
                 db.execSQL("ALTER TABLE $TABLE_ENTRIES ADD COLUMN $COLUMN_ENTRY_CUSTOM_FIELDS TEXT")
-                LogCatcher.log('I', TAG, "Successfully added $COLUMN_ENTRY_CUSTOM_FIELDS column to $TABLE_ENTRIES")
+                LogCatcher.log('I', TAG, "Security Vault database migration step completed")
             } catch (t: Throwable) {
-                LogCatcher.log('E', TAG, "Failed to alter table $TABLE_ENTRIES for custom_fields_json: ${t.message}", t)
+                LogCatcher.log('E', TAG, "Security Vault database migration failed")
             }
+        }
+        if (oldVersion < 3) {
+            db.execSQL(CREATE_TABLE_BOOKMARKS)
+        }
+        runCatching {
+            File(appContext.noBackupFilesDir, INITIALIZED_MARKER_NAME).writeText("initialized")
+        }.onFailure {
+            LogCatcher.log('W', TAG, "Security Vault initialization marker update failed")
         }
     }
 
     companion object {
         private const val TAG = "SecurityVaultDatabase"
+        private const val INITIALIZED_MARKER_NAME = "security_vault_initialized.marker"
+        private const val RECOVERY_REQUIRED_MARKER_NAME = "security_vault_recovery_required.marker"
         const val DATABASE_NAME = "security_vault.db"
-        const val DATABASE_VERSION = 2
+        const val DATABASE_VERSION = 3
+
+        const val TABLE_BOOKMARKS = "vault_entry_bookmarks"
+        const val COLUMN_BOOKMARK_ENTRY_UUID = "entry_uuid"
+        const val COLUMN_BOOKMARK_CREATED_AT = "created_at"
 
         const val TABLE_GROUPS = "vault_groups"
         const val COLUMN_GROUP_UUID = "group_uuid"
@@ -112,6 +148,14 @@ class SecurityVaultDatabase private constructor(
             )
         """
 
+        // App-only metadata: deliberately no FK, so KDBX replacement can preserve matching UUIDs.
+        private const val CREATE_TABLE_BOOKMARKS = """
+            CREATE TABLE IF NOT EXISTS $TABLE_BOOKMARKS (
+                $COLUMN_BOOKMARK_ENTRY_UUID TEXT PRIMARY KEY NOT NULL,
+                $COLUMN_BOOKMARK_CREATED_AT INTEGER NOT NULL
+            )
+        """
+
         private const val CREATE_INDEX_ENTRIES_GROUP = """
             CREATE INDEX IF NOT EXISTS idx_vault_entries_group 
             ON $TABLE_ENTRIES ($COLUMN_ENTRY_GROUP_UUID)
@@ -143,7 +187,20 @@ class SecurityVaultDatabase private constructor(
                         noBackupDir.mkdirs()
                     }
                     val dbFile = File(noBackupDir, DATABASE_NAME)
-                    SecurityVaultDatabase(context.applicationContext, dbFile.absolutePath).also {
+                    val wasPreviouslyInitialized = File(noBackupDir, INITIALIZED_MARKER_NAME).exists()
+                    val recoveryMarker = File(noBackupDir, RECOVERY_REQUIRED_MARKER_NAME)
+                    val missingPreviouslyInitializedDb = wasPreviouslyInitialized && !dbFile.exists()
+                    if (missingPreviouslyInitializedDb && !recoveryMarker.exists()) {
+                        runCatching { recoveryMarker.writeText("recovery-required") }
+                            .onFailure {
+                                LogCatcher.log('E', TAG, "Security Vault recovery marker persistence failed")
+                            }
+                    }
+                    SecurityVaultDatabase(
+                        context.applicationContext,
+                        dbFile.absolutePath,
+                        recoveryMarker.exists()
+                    ).also {
                         instance = it
                     }
                 }

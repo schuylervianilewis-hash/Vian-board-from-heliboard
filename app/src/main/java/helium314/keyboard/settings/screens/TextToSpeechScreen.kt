@@ -103,7 +103,7 @@ fun TextToSpeechScreen(
 
     var pendingImportType by remember { mutableStateOf<TtsPackageType?>(null) }
     var importingType by remember { mutableStateOf<TtsPackageType?>(null) }
-    var packageToDelete by remember { mutableStateOf<TtsPackageType?>(null) }
+    var packageToDelete by remember { mutableStateOf<InstalledTtsPackageInfo?>(null) }
     var showNoticesDialog by remember { mutableStateOf(false) }
 
     var sliderRate by remember(config.speechRate) { mutableFloatStateOf(config.speechRate) }
@@ -358,7 +358,7 @@ fun TextToSpeechScreen(
                             pendingImportType = TtsPackageType.ENGLISH_LANGUAGE
                             zipPickerLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*"))
                         },
-                        onDeleteClick = { packageToDelete = TtsPackageType.ENGLISH_LANGUAGE }
+                        onDeleteClick = { packageToDelete = summary.english }
                     )
 
                     PackageImportCard(
@@ -373,7 +373,7 @@ fun TextToSpeechScreen(
                             pendingImportType = TtsPackageType.VOICE_CLB
                             zipPickerLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*"))
                         },
-                        onDeleteClick = { packageToDelete = TtsPackageType.VOICE_CLB }
+                        onDeleteClick = { packageToDelete = summary.clb }
                     )
 
                     PackageImportCard(
@@ -388,7 +388,39 @@ fun TextToSpeechScreen(
                             pendingImportType = TtsPackageType.VOICE_BDL
                             zipPickerLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*"))
                         },
-                        onDeleteClick = { packageToDelete = TtsPackageType.VOICE_BDL }
+                        onDeleteClick = { packageToDelete = summary.bdl }
+                    )
+
+                    summary.otherVoices.forEach { voiceInfo ->
+                        PackageImportCard(
+                            title = voiceInfo.voiceOption?.displayLabel ?: voiceInfo.packageName,
+                            hint = "Additional English RHVoice voice package",
+                            info = voiceInfo,
+                            isImporting = importingType == TtsPackageType.VOICE_OTHER,
+                            importDisabled = importingType != null,
+                            importButtonTag = "tts_import_voice_${voiceInfo.voiceName.lowercase()}",
+                            deleteButtonTag = "tts_delete_voice_${voiceInfo.voiceName.lowercase()}",
+                            onImportClick = {
+                                pendingImportType = TtsPackageType.VOICE_OTHER
+                                zipPickerLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*"))
+                            },
+                            onDeleteClick = { packageToDelete = voiceInfo }
+                        )
+                    }
+
+                    PackageImportCard(
+                        title = "Import another English voice",
+                        hint = "Import an RHVoice voice ZIP. The package name is detected from voice.info.",
+                        info = null,
+                        isImporting = importingType == TtsPackageType.VOICE_OTHER,
+                        importDisabled = importingType != null,
+                        importButtonTag = "tts_import_additional_voice_btn",
+                        deleteButtonTag = "tts_delete_additional_voice_btn",
+                        onImportClick = {
+                            pendingImportType = TtsPackageType.VOICE_OTHER
+                            zipPickerLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*"))
+                        },
+                        onDeleteClick = {}
                     )
                 }
 
@@ -407,24 +439,18 @@ fun TextToSpeechScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    VoiceSelectorRow(
-                        label = TtsVoiceOption.CLB.displayLabel,
-                        selected = config.defaultVoiceName.equals(TtsVoiceOption.CLB.rhvoiceName, ignoreCase = true),
-                        installed = summary.clb != null,
-                        tag = "tts_voice_clb_option",
-                        onSelect = {
-                            config = TtsPrefsStore.setDefaultVoice(context, TtsVoiceOption.CLB)
-                        }
-                    )
-                    VoiceSelectorRow(
-                        label = TtsVoiceOption.BDL.displayLabel,
-                        selected = config.defaultVoiceName.equals(TtsVoiceOption.BDL.rhvoiceName, ignoreCase = true),
-                        installed = summary.bdl != null,
-                        tag = "tts_voice_bdl_option",
-                        onSelect = {
-                            config = TtsPrefsStore.setDefaultVoice(context, TtsVoiceOption.BDL)
-                        }
-                    )
+                    summary.installedVoiceOptions.forEach { voice ->
+                        val tagId = voice.rhvoiceName.lowercase().replace(Regex("[^a-z0-9]+"), "_")
+                        VoiceSelectorRow(
+                            label = voice.displayLabel,
+                            selected = config.defaultVoiceName.equals(voice.rhvoiceName, ignoreCase = true),
+                            installed = true,
+                            tag = "tts_voice_${tagId}_option",
+                            onSelect = {
+                                config = TtsPrefsStore.setDefaultVoice(context, voice)
+                            }
+                        )
+                    }
                 }
 
                 HorizontalDivider()
@@ -614,20 +640,21 @@ fun TextToSpeechScreen(
         }
     }
 
-    packageToDelete?.let { type ->
+    packageToDelete?.let { info ->
+        val displayName = info.voiceOption?.displayLabel ?: info.packageName
         AlertDialog(
             onDismissRequest = { packageToDelete = null },
-            title = { Text(stringResource(R.string.tts_pkg_delete_confirm_title, type.displayName)) },
+            title = { Text(stringResource(R.string.tts_pkg_delete_confirm_title, displayName)) },
             text = { Text(stringResource(R.string.tts_pkg_delete_confirm_body)) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         packageToDelete = null
-                        TtsPackageManager.deletePackage(context, type)
+                        TtsPackageManager.deletePackage(context, info)
                         refreshState()
                         Toast.makeText(
                             context,
-                            context.getString(R.string.tts_pkg_deleted, type.displayName),
+                            context.getString(R.string.tts_pkg_deleted, displayName),
                             Toast.LENGTH_SHORT
                         ).show()
                     }

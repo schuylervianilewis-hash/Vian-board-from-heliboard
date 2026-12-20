@@ -50,6 +50,15 @@ An encrypted offline credentials and password repository deeply integrated into 
 - **Stealth Pattern Unlock:** Unlock challenge can be disguised directly over the standard QWERTY keyboard layout without revealing a biometric prompt or PIN keypad.
 - **Decoy Explorer Mode:** Long-press timer routes to decoy or real entries based on access pattern.
 - **Auto-Lock Lifecycle:** Automatically purges active session tokens on system memory trim (`ComponentCallbacks2.onTrimMemory`) and input view finish to guarantee zero memory leakage.
+- **Favorites & Local Bookmarks:** Mark vault entries as favorites and keep local bookmarks keyed by stable entry UUIDs; bookmark metadata is preserved across vault database replacement and orphaned bookmarks are pruned.
+
+### 7. 🔊 Offline Text-to-Speech (RHVoice)
+- Native RHVoice speech synthesis with offline voice support.
+- TTS starts on demand in an isolated service process rather than keeping the speech engine permanently resident.
+
+### 8. 🔑 Android Security Vault Autofill
+- Event-driven Android Autofill provider that matches app/site requests against local Security Vault entries.
+- Requires short-lived authenticated authorization, revokes access on request cancellation or vault lockout changes, and does not save credentials back into the vault.
 
 ---
 
@@ -98,3 +107,4 @@ The output APK will be generated under `app/build/outputs/apk/debug/`.
 - **Foundations:** AOSP LatinIME & OpenBoard
 - **Series:** Viabhron by Lewis
 - **Built with:** Google AI Studio
+- **AI-assisted development:** Google AI Studio (primary), ChatGPT (major development, debugging, and review assistance), Claude (limited supporting assistance).

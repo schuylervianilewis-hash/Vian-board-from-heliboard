@@ -20,7 +20,10 @@ enum class TtsPackageType(
 ) {
     ENGLISH_LANGUAGE("english", "English Language Data", "English"),
     VOICE_CLB("clb", "CLB — US English (Female)", "Clb"),
-    VOICE_BDL("bdl", "BDL — US English (Male)", "Bdl")
+    VOICE_BDL("bdl", "BDL — US English (Male)", "Bdl"),
+    VOICE_OTHER("voice", "Additional English Voice", "Voice");
+
+    val isVoice: Boolean get() = this != ENGLISH_LANGUAGE
 }
 
 data class InstalledTtsPackageInfo(
@@ -32,26 +35,24 @@ data class InstalledTtsPackageInfo(
     val sizeBytes: Long,
     val formattedSize: String,
     val fileCount: Int,
-    val path: String
+    val path: String,
+    val voiceName: String = type.canonicalName,
+    val voiceOption: TtsVoiceOption? = null
 )
 
 data class InstalledTtsSummary(
     val english: InstalledTtsPackageInfo?,
     val clb: InstalledTtsPackageInfo?,
-    val bdl: InstalledTtsPackageInfo?
+    val bdl: InstalledTtsPackageInfo?,
+    val otherVoices: List<InstalledTtsPackageInfo> = emptyList()
 ) {
-    val isReady: Boolean
-        get() = english != null && (clb != null || bdl != null)
-
-    val installedVoiceOptions: List<TtsVoiceOption>
-        get() = buildList {
-            if (clb != null) add(TtsVoiceOption.CLB)
-            if (bdl != null) add(TtsVoiceOption.BDL)
-        }
+    val voices: List<InstalledTtsPackageInfo> get() = listOfNotNull(clb, bdl) + otherVoices
+    val isReady: Boolean get() = english != null && voices.isNotEmpty()
+    val installedVoiceOptions: List<TtsVoiceOption> get() = voices.mapNotNull { it.voiceOption }
 }
 
 /**
- * Strict SAF-based offline ZIP package manager for RHVoice language (`English`) and voices (`Clb`, `Bdl`).
+ * Strict SAF-based offline ZIP package manager for RHVoice English data and any valid English voice model.
  *
  * Security & reliability guarantees:
  * - No network downloads, URLs, or INTERNET access.
@@ -68,25 +69,38 @@ object TtsPackageManager {
     private const val MAX_TOTAL_UNCOMPRESSED_BYTES = 96L * 1024L * 1024L
 
     fun getInstalledSummary(context: Context): InstalledTtsSummary {
+        val clb = inspectInstalledDir(TtsPaths.clbVoiceDir(context), TtsPackageType.VOICE_CLB, "Clb")
+        val bdl = inspectInstalledDir(TtsPaths.bdlVoiceDir(context), TtsPackageType.VOICE_BDL, "Bdl")
+        val known = setOf("clb", "bdl")
+        val others = TtsPaths.voicesDir(context).listFiles().orEmpty()
+            .asSequence()
+            .filter { it.isDirectory && it.name.lowercase() !in known }
+            .mapNotNull { dir ->
+                val props = parseInfoFile(File(dir, "voice.info")) ?: return@mapNotNull null
+                val name = props["name"]?.trim() ?: return@mapNotNull null
+                inspectInstalledDir(dir, TtsPackageType.VOICE_OTHER, name)
+            }
+            .sortedBy { it.packageName.lowercase() }
+            .toList()
         return InstalledTtsSummary(
             english = inspectInstalledDir(TtsPaths.englishLanguageDir(context), TtsPackageType.ENGLISH_LANGUAGE),
-            clb = inspectInstalledDir(TtsPaths.clbVoiceDir(context), TtsPackageType.VOICE_CLB),
-            bdl = inspectInstalledDir(TtsPaths.bdlVoiceDir(context), TtsPackageType.VOICE_BDL)
+            clb = clb,
+            bdl = bdl,
+            otherVoices = others
         )
     }
 
     fun resolvePreferredVoice(context: Context, preferred: String? = null): TtsVoiceOption? {
         val summary = getInstalledSummary(context)
         if (!summary.isReady) return null
-        val requested = TtsVoiceOption.fromAnyName(preferred)
-        if (requested != null && requested in summary.installedVoiceOptions) {
-            return requested
+        fun find(name: String?): TtsVoiceOption? = name?.trim()?.takeIf { it.isNotEmpty() }?.let { wanted ->
+            summary.installedVoiceOptions.firstOrNull {
+                it.rhvoiceName.equals(wanted, ignoreCase = true) ||
+                    it.systemVoiceName.equals(wanted, ignoreCase = true)
+            }
         }
-        val configured = TtsVoiceOption.fromAnyName(TtsPrefsStore.read(context).defaultVoiceName)
-        if (configured != null && configured in summary.installedVoiceOptions) {
-            return configured
-        }
-        return summary.installedVoiceOptions.firstOrNull()
+        return find(preferred) ?: find(TtsPrefsStore.read(context).defaultVoiceName)
+            ?: summary.installedVoiceOptions.firstOrNull()
     }
 
     fun importPackage(
@@ -127,7 +141,7 @@ object TtsPackageManager {
 
             val detected = validateStagedContentRoot(contentRoot)
                 ?: return Result.failure(
-                    IllegalArgumentException("Archive does not contain a valid RHVoice English, CLB, or BDL package")
+                    IllegalArgumentException("Archive does not contain valid RHVoice English language data or an English voice package")
                 )
 
             if (expectedType != null && detected.type != expectedType) {
@@ -142,12 +156,12 @@ object TtsPackageManager {
 
             val installedInfo = TtsPaths.withCrossProcessLock(context) {
                 TtsPaths.ensureConfigDir(context)
-                val targetDir = targetDirFor(context, detected.type)
+                val targetDir = targetDirFor(context, detected.type, detected.voiceName)
                 targetDir.parentFile?.mkdirs()
 
                 val backupDir = File(
                     TtsPaths.backupBaseDir(context),
-                    "${detected.type.id}_${System.currentTimeMillis()}"
+                    "${detected.type.id}_${detected.voiceName.lowercase()}_${System.currentTimeMillis()}"
                 )
                 backupDir.parentFile?.mkdirs()
                 deleteRecursively(backupDir)
@@ -165,7 +179,7 @@ object TtsPackageManager {
 
                     moveDirectoryStrict(contentRoot, targetDir)
 
-                    val verified = inspectInstalledDir(targetDir, detected.type)
+                    val verified = inspectInstalledDir(targetDir, detected.type, detected.voiceName)
                         ?: throw IllegalStateException("Installed package verification failed after activation")
 
                     deleteRecursively(backupDir)
@@ -199,19 +213,25 @@ object TtsPackageManager {
         }
     }
 
-    fun deletePackage(context: Context, type: TtsPackageType): Boolean {
+    fun deletePackage(context: Context, type: TtsPackageType): Boolean =
+        deletePackage(context, type, type.canonicalName)
+
+    fun deletePackage(context: Context, info: InstalledTtsPackageInfo): Boolean =
+        deletePackage(context, info.type, info.voiceName)
+
+    fun deletePackage(context: Context, type: TtsPackageType, voiceName: String): Boolean {
         return try {
             requestEngineUnloadBroadcast(context)
             val deleted = TtsPaths.withCrossProcessLock(context) {
-                val targetDir = targetDirFor(context, type)
+                val targetDir = targetDirFor(context, type, voiceName)
                 val ok = if (targetDir.exists()) deleteRecursively(targetDir) else true
                 TtsPrefsStore.bumpPackageGeneration(context)
                 val summary = getInstalledSummary(context)
                 val cfg = TtsPrefsStore.read(context)
-                if (type == TtsPackageType.VOICE_CLB && cfg.defaultVoiceName == "Clb" && summary.bdl != null) {
-                    TtsPrefsStore.setDefaultVoice(context, TtsVoiceOption.BDL)
-                } else if (type == TtsPackageType.VOICE_BDL && cfg.defaultVoiceName == "Bdl" && summary.clb != null) {
-                    TtsPrefsStore.setDefaultVoice(context, TtsVoiceOption.CLB)
+                if (type.isVoice && cfg.defaultVoiceName.equals(voiceName, ignoreCase = true)) {
+                    summary.installedVoiceOptions.firstOrNull()?.let {
+                        TtsPrefsStore.setDefaultVoiceName(context, it.rhvoiceName)
+                    }
                 }
                 TtsDiagnostics.updateStatus(
                     context = context,
@@ -220,21 +240,21 @@ object TtsPackageManager {
                 )
                 ok
             }
-            LogCatcher.i(TAG, "Deleted RHVoice package: ${type.canonicalName}")
-            TtsDiagnostics.i(context, TAG, "Deleted package ${type.canonicalName}")
+            LogCatcher.i(TAG, "Deleted RHVoice package: $voiceName")
+            TtsDiagnostics.i(context, TAG, "Deleted package $voiceName")
             deleted
         } catch (t: Throwable) {
-            LogCatcher.e(TAG, "Failed deleting RHVoice package: ${type.canonicalName} (${t.javaClass.simpleName})")
-            TtsDiagnostics.e(context, TAG, "Failed deleting package ${type.canonicalName} (${t.javaClass.simpleName})")
+            LogCatcher.e(TAG, "Failed deleting RHVoice package: $voiceName (${t.javaClass.simpleName})")
+            TtsDiagnostics.e(context, TAG, "Failed deleting package $voiceName (${t.javaClass.simpleName})")
             false
         }
     }
 
     fun clearAllPackages(context: Context): Boolean {
-        val okEn = deletePackage(context, TtsPackageType.ENGLISH_LANGUAGE)
-        val okClb = deletePackage(context, TtsPackageType.VOICE_CLB)
-        val okBdl = deletePackage(context, TtsPackageType.VOICE_BDL)
-        return okEn && okClb && okBdl
+        val summary = getInstalledSummary(context)
+        val voiceResults = summary.voices.map { deletePackage(context, it) }
+        val languageResult = deletePackage(context, TtsPackageType.ENGLISH_LANGUAGE)
+        return voiceResults.all { it } && languageResult
     }
 
     private fun sanitizeFailureReason(t: Throwable): String {
@@ -251,10 +271,11 @@ object TtsPackageManager {
         }
     }
 
-    private fun targetDirFor(context: Context, type: TtsPackageType): File = when (type) {
+    private fun targetDirFor(context: Context, type: TtsPackageType, voiceName: String): File = when (type) {
         TtsPackageType.ENGLISH_LANGUAGE -> TtsPaths.englishLanguageDir(context)
         TtsPackageType.VOICE_CLB -> TtsPaths.clbVoiceDir(context)
         TtsPackageType.VOICE_BDL -> TtsPaths.bdlVoiceDir(context)
+        TtsPackageType.VOICE_OTHER -> TtsPaths.voiceDir(context, voiceName)
     }
 
     private fun extractZipSafely(inputStream: InputStream, stagingRoot: File) {
@@ -343,7 +364,7 @@ object TtsPackageManager {
     private fun hasInfoFile(dir: File): Boolean =
         File(dir, "language.info").isFile || File(dir, "voice.info").isFile
 
-    private data class ValidatedPackage(val type: TtsPackageType)
+    private data class ValidatedPackage(val type: TtsPackageType, val voiceName: String = type.canonicalName)
 
     private fun validateStagedContentRoot(contentRoot: File): ValidatedPackage? {
         val langInfoFile = File(contentRoot, "language.info")
@@ -373,19 +394,24 @@ object TtsPackageManager {
             val language = props["language"]?.trim()?.lowercase() ?: return null
             if (language != "english") return null
 
+            if (!voiceName.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}"))) return null
             val type = when (voiceName) {
                 "clb" -> TtsPackageType.VOICE_CLB
                 "bdl" -> TtsPackageType.VOICE_BDL
-                else -> return null
+                else -> TtsPackageType.VOICE_OTHER
             }
             if (detectValidSampleRates(contentRoot).isEmpty()) return null
-            return ValidatedPackage(type)
+            return ValidatedPackage(type, props["name"]?.trim() ?: return null)
         }
 
         return null
     }
 
-    internal fun inspectInstalledDir(dir: File, expectedType: TtsPackageType): InstalledTtsPackageInfo? {
+    internal fun inspectInstalledDir(
+        dir: File,
+        expectedType: TtsPackageType,
+        expectedVoiceName: String = expectedType.canonicalName
+    ): InstalledTtsPackageInfo? {
         if (!dir.exists() || !dir.isDirectory) return null
         return when (expectedType) {
             TtsPackageType.ENGLISH_LANGUAGE -> {
@@ -401,14 +427,16 @@ object TtsPackageManager {
                 if (!hasAssets) return null
                 buildInfo(dir, expectedType, props, emptyList())
             }
-            TtsPackageType.VOICE_CLB, TtsPackageType.VOICE_BDL -> {
+            TtsPackageType.VOICE_CLB, TtsPackageType.VOICE_BDL, TtsPackageType.VOICE_OTHER -> {
                 val infoFile = File(dir, "voice.info")
                 val props = parseInfoFile(infoFile) ?: return null
                 if (!props["language"].equals("English", ignoreCase = true)) return null
-                if (!props["name"].equals(expectedType.canonicalName, ignoreCase = true)) return null
+                val name = props["name"]?.trim() ?: return null
+                if (!name.equals(expectedVoiceName, ignoreCase = true)) return null
+                if (!name.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}"))) return null
                 val rates = detectValidSampleRates(dir)
                 if (rates.isEmpty()) return null
-                buildInfo(dir, expectedType, props, rates)
+                buildInfo(dir, expectedType, props, rates, name)
             }
         }
     }
@@ -417,7 +445,8 @@ object TtsPackageManager {
         dir: File,
         type: TtsPackageType,
         props: Map<String, String>,
-        sampleRates: List<Int>
+        sampleRates: List<Int>,
+        voiceName: String = type.canonicalName
     ): InstalledTtsPackageInfo {
         var totalBytes = 0L
         var fileCount = 0
@@ -436,7 +465,13 @@ object TtsPackageManager {
             sizeBytes = totalBytes,
             formattedSize = formatFileSize(totalBytes),
             fileCount = fileCount,
-            path = dir.absolutePath
+            path = dir.absolutePath,
+            voiceName = voiceName,
+            voiceOption = if (type.isVoice) TtsVoiceOption.fromPackage(
+                voiceName,
+                props["country"],
+                props["gender"]
+            ) else null
         )
     }
 

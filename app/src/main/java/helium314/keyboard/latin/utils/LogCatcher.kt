@@ -52,7 +52,10 @@ object LogCatcher {
 
     private val ringBuffer = ArrayList<LogEntry>(MAX_RING_BUFFER_SIZE)
     private val activeComponents = ConcurrentHashMap<String, ComponentInfo>()
-    private val diskExecutor = Executors.newSingleThreadExecutor()
+    // Daemon worker keeps persistent logging from pinning JVM test workers or process teardown.
+    private val diskExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "LogCatcher-Disk").apply { isDaemon = true }
+    }
     private val clearEpoch = java.util.concurrent.atomic.AtomicInteger(0)
 
     private val timeFormatLocal = ThreadLocal.withInitial {

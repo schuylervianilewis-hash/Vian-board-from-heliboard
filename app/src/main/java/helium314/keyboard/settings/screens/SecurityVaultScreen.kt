@@ -84,6 +84,7 @@ import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.security.VaultSessionManager
 import helium314.keyboard.security.vault.crypto.VaultCryptoManager
 import helium314.keyboard.security.vault.data.SecurityVaultDao
+import helium314.keyboard.security.vault.data.VaultReadResult
 import helium314.keyboard.security.vault.data.VaultEntryEntity
 import helium314.keyboard.security.vault.data.VaultGroupEntity
 import helium314.keyboard.security.vault.engine.KdbxRepository
@@ -146,6 +147,12 @@ fun SecurityVaultScreen(
     var isProcessing by remember { mutableStateOf(false) }
 
     var showSyncDiffSheet by rememberSaveable { mutableStateOf(false) }
+    var showReplaceConfirmation by remember { mutableStateOf(false) }
+    var pendingReplacePreview by remember { mutableStateOf<KdbxRepository.ImportResult?>(null) }
+    var vaultReadError by remember { mutableStateOf(false) }
+    var vaultKeyMissing by remember { mutableStateOf(false) }
+    var hasRecoverySnapshot by remember { mutableStateOf(dao.hasPreImportSnapshot()) }
+    var showRestoreSnapshotConfirmation by rememberSaveable { mutableStateOf(false) }
 
     // Session Rules Preferences
     var autofillPillsEnabled by remember {
@@ -165,8 +172,86 @@ fun SecurityVaultScreen(
     }
 
     fun reloadData() {
-        groups = dao.getAllGroups()
-        entries = dao.getAllEntries()
+        val groupResult = dao.getAllGroupsResult()
+        val entryResult = dao.getAllEntriesResult()
+        if (groupResult !is VaultReadResult.Success || entryResult !is VaultReadResult.Success) {
+            vaultReadError = true
+            groups = emptyList()
+            entries = emptyList()
+            vaultKeyMissing = false
+            hasRecoverySnapshot = dao.hasPreImportSnapshot()
+            return
+        }
+        groups = groupResult.value
+        entries = entryResult.value
+        vaultReadError = false
+        hasRecoverySnapshot = dao.hasPreImportSnapshot()
+        vaultKeyMissing = entries.any {
+            it.passwordEncrypted != null || it.totpSecretEncrypted != null ||
+                it.notesEncrypted != null || !it.customFieldsJson.isNullOrBlank()
+        } && !VaultCryptoManager.isKeyInitialized()
+    }
+
+    fun performImport(allowReplaceExisting: Boolean) {
+        val uri = pendingImportUri ?: return
+        val passwordChars = masterPasswordInput.toCharArray()
+        val activeKeyUri = pendingKeyFileUri
+        isProcessing = true
+        scope.launch(Dispatchers.IO) {
+            val result = try {
+                KdbxRepository.importFromUri(
+                    context, uri, passwordChars, activeKeyUri, allowReplaceExisting
+                )
+            } finally {
+                VaultCryptoManager.zeroize(passwordChars)
+            }
+            withContext(Dispatchers.Main) {
+                isProcessing = false
+                when {
+                    result.requiresConfirmation -> {
+                        pendingReplacePreview = result
+                        showPasswordDialog = false
+                        showReplaceConfirmation = true
+                    }
+                    result.success -> {
+                        val name = uri.lastPathSegment ?: "vault.kdbx"
+                        context.prefs().edit {
+                            putString(KdbxSyncManager.PREF_KDBX_URI, uri.toString())
+                            putString(KdbxSyncManager.PREF_KDBX_FILENAME, name)
+                            if (activeKeyUri != null) {
+                                putString(KdbxSyncManager.PREF_KEYFILE_URI, activeKeyUri.toString())
+                                putString(KdbxSyncManager.PREF_KEYFILE_FILENAME, activeKeyUri.lastPathSegment ?: "keyfile.key")
+                            }
+                            putLong(KdbxSyncManager.PREF_LAST_SYNC_TIME, System.currentTimeMillis())
+                        }
+                        kdbxUriString = uri.toString()
+                        kdbxFileName = name
+                        if (activeKeyUri != null) {
+                            keyFileUriString = activeKeyUri.toString()
+                            keyFileName = activeKeyUri.lastPathSegment ?: "keyfile.key"
+                        }
+                        lastSyncTime = System.currentTimeMillis()
+                        reloadData()
+                        showPasswordDialog = false
+                        showReplaceConfirmation = false
+                        pendingReplacePreview = null
+                        pendingImportUri = null
+                        masterPasswordInput = ""
+                        Toast.makeText(
+                            context,
+                            "Loaded ${result.entryCount} entries",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    else -> {
+                        if (allowReplaceExisting) showPasswordDialog = true
+                        Toast.makeText(
+                            context, result.errorMessage ?: "Decryption failed", Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -184,7 +269,7 @@ fun SecurityVaultScreen(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
             } catch (t: Throwable) {
-                LogCatcher.log('W', "SecurityVaultScreen", "Persistable permission warning: ${t.message}")
+                LogCatcher.log('W', "SecurityVaultScreen", "Persistable URI permission unavailable")
             }
             pendingImportUri = uri
             pendingKeyFileUri = if (!keyFileUriString.isNullOrBlank()) Uri.parse(keyFileUriString) else null
@@ -203,7 +288,7 @@ fun SecurityVaultScreen(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             } catch (t: Throwable) {
-                LogCatcher.log('W', "SecurityVaultScreen", "KeyFile persistable permission warning: ${t.message}")
+                LogCatcher.log('W', "SecurityVaultScreen", "Key-file URI permission unavailable")
             }
             pendingKeyFileUri = uri
         }
@@ -231,6 +316,72 @@ fun SecurityVaultScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                     }
 
+                    if (hasRecoverySnapshot) {
+                        item {
+                            OutlinedCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showRestoreSnapshotConfirmation = true },
+                                colors = CardDefaults.outlinedCardColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
+                                )
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Text(
+                                        "Restore previous local Vault",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "A pre-import snapshot is available. It is stored only on this device and does not replace an external KDBX backup.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (vaultReadError) {
+                        item {
+                            OutlinedCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.outlinedCardColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                                )
+                            ) {
+                                Text(
+                                    text = if (dao.isRecoveryRequired()) {
+                                        "The previous Security Vault database is missing. This is not an empty vault. Restore from a trusted KDBX backup before creating new records."
+                                    } else {
+                                        "Security Vault storage could not be read. Your data has not been confirmed empty. Do not clear or replace it."
+                                    },
+                                    modifier = Modifier.padding(16.dp),
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
+                    }
+
+                    if (vaultKeyMissing) {
+                        item {
+                            OutlinedCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.outlinedCardColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                                )
+                            ) {
+                                Text(
+                                    text = "The local Security Vault encryption key is missing. Encrypted fields are being withheld; a new key will not be generated during decryption. Restore the vault from a trusted KDBX backup.",
+                                    modifier = Modifier.padding(16.dp),
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
+                    }
+
                     // ==========================================
                     // CARD 1: Active Database Overview & Badges
                     // ==========================================
@@ -256,10 +407,10 @@ fun SecurityVaultScreen(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = if (entries.isNotEmpty()) {
-                                                "${entries.size} entries across ${groups.size} folders"
-                                            } else {
-                                                "Local KeePassDX sandbox is empty"
+                                            text = when {
+                                                vaultReadError -> "Vault storage is unavailable — see recovery status above"
+                                                entries.isNotEmpty() -> "${entries.size} entries across ${groups.size} folders"
+                                                else -> "Local KeePassDX sandbox is empty"
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -616,6 +767,89 @@ fun SecurityVaultScreen(
         }
     }
 
+    if (showRestoreSnapshotConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showRestoreSnapshotConfirmation = false },
+            title = { Text("Restore previous local Vault?") },
+            text = {
+                Text(
+                    "This restores the app-private snapshot made immediately before the last confirmed KDBX replacement. " +
+                        "It will replace the current local groups, entries and attachments. The snapshot does not survive " +
+                        "app data clearing or uninstall, so keep an external KDBX backup."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRestoreSnapshotConfirmation = false
+                        isProcessing = true
+                        scope.launch(Dispatchers.IO) {
+                            val restored = dao.restorePreImportSnapshot()
+                            withContext(Dispatchers.Main) {
+                                isProcessing = false
+                                reloadData()
+                                Toast.makeText(
+                                    context,
+                                    if (restored) "Previous local Vault restored" else "Could not restore local snapshot",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    },
+                    enabled = !isProcessing
+                ) { Text("Restore snapshot") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showRestoreSnapshotConfirmation = false },
+                    enabled = !isProcessing
+                ) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showReplaceConfirmation && pendingReplacePreview != null) {
+        val preview = pendingReplacePreview!!
+        AlertDialog(
+            onDismissRequest = {
+                showReplaceConfirmation = false
+                pendingReplacePreview = null
+                showPasswordDialog = true
+            },
+            title = { Text("Replace existing Security Vault?") },
+            text = {
+                Text(
+                    "The selected KDBX contains ${preview.entryCount} entries in ${preview.groupCount} groups and " +
+                        "${preview.attachmentCount} attachments. Your current local vault contains " +
+                        "${preview.existingEntryCount} entries, ${preview.existingGroupCount} groups, and " +
+                        "${preview.existingAttachmentCount} attachments. Continuing replaces the current groups, entries, " +
+                        "and attachments. Favorites for matching entry UUIDs are retained; unmatched favorites " +
+                        "are removed. A device-only recovery snapshot is saved before replacement, but it does not " +
+                        "survive app data clearing or uninstall and is not a substitute for an external KDBX backup."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showReplaceConfirmation = false
+                        performImport(allowReplaceExisting = true)
+                    },
+                    enabled = !isProcessing
+                ) { Text("Replace local vault") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showReplaceConfirmation = false
+                        pendingReplacePreview = null
+                        showPasswordDialog = true
+                    },
+                    enabled = !isProcessing
+                ) { Text("Keep existing vault") }
+            }
+        )
+    }
+
     // --- Master Password Dialog with Optional Key File Binding ---
     if (showPasswordDialog && pendingImportUri != null) {
         AlertDialog(
@@ -690,48 +924,7 @@ fun SecurityVaultScreen(
             },
             confirmButton = {
                 Button(
-                    onClick = {
-                        val uri = pendingImportUri ?: return@Button
-                        val pwdChars = masterPasswordInput.toCharArray()
-                        val activeKeyUri = pendingKeyFileUri
-                        isProcessing = true
-                        scope.launch(Dispatchers.IO) {
-                            val result = try {
-                                KdbxRepository.importFromUri(context, uri, pwdChars, activeKeyUri)
-                            } finally {
-                                VaultCryptoManager.zeroize(pwdChars)
-                            }
-                            withContext(Dispatchers.Main) {
-                                isProcessing = false
-                                if (result.success) {
-                                    val name = uri.lastPathSegment ?: "vault.kdbx"
-                                    context.prefs().edit {
-                                        putString(KdbxSyncManager.PREF_KDBX_URI, uri.toString())
-                                        putString(KdbxSyncManager.PREF_KDBX_FILENAME, name)
-                                        if (activeKeyUri != null) {
-                                            putString(KdbxSyncManager.PREF_KEYFILE_URI, activeKeyUri.toString())
-                                            putString(KdbxSyncManager.PREF_KEYFILE_FILENAME, activeKeyUri.lastPathSegment ?: "keyfile.key")
-                                        }
-                                        putLong(KdbxSyncManager.PREF_LAST_SYNC_TIME, System.currentTimeMillis())
-                                    }
-                                    kdbxUriString = uri.toString()
-                                    kdbxFileName = name
-                                    if (activeKeyUri != null) {
-                                        keyFileUriString = activeKeyUri.toString()
-                                        keyFileName = activeKeyUri.lastPathSegment ?: "keyfile.key"
-                                    }
-                                    lastSyncTime = System.currentTimeMillis()
-                                    reloadData()
-                                    showPasswordDialog = false
-                                    pendingImportUri = null
-                                    masterPasswordInput = ""
-                                    Toast.makeText(context, "Loaded ${result.entryCount} entries", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(context, result.errorMessage ?: "Decryption failed", Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        }
-                    },
+                    onClick = { performImport(allowReplaceExisting = false) },
                     enabled = masterPasswordInput.isNotBlank() && !isProcessing
                 ) {
                     Text("Unlock & Import")

@@ -29,6 +29,7 @@ import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.settings.SettingsSubtype.Companion.toSettingsSubtype
 import helium314.keyboard.latin.settings.getTransitionAnimationScale
 import helium314.keyboard.settings.screens.AboutScreen
+import helium314.keyboard.settings.screens.AudioSettingsScreen
 import helium314.keyboard.settings.screens.AdvancedSettingsScreen
 import helium314.keyboard.settings.screens.AppearanceScreen
 import helium314.keyboard.settings.screens.BackupRestoreScreen
@@ -118,10 +119,16 @@ fun SettingsNavHost(
                 onClickAppearance = { navController.navigate(SettingsDestination.Appearance) },
                 onClickWordEngine = { navController.navigate(SettingsDestination.WordEngine) },
                 onClickSecurity = { navController.navigate(SettingsDestination.Security) },
-                onClickVoiceInput = { navController.navigate(SettingsDestination.VoiceInput) },
-                onClickTextToSpeech = { navController.navigate(SettingsDestination.TextToSpeech) },
+                onClickAudio = { navController.navigate(SettingsDestination.Audio) },
                 onClickAdvanced = { navController.navigate(SettingsDestination.Advanced) },
                 onClickBack = ::goBack,
+            )
+        }
+        composable(SettingsDestination.Audio) {
+            AudioSettingsScreen(
+                onClickVoiceInput = { navController.navigate(SettingsDestination.VoiceInput) },
+                onClickTextToSpeech = { navController.navigate(SettingsDestination.TextToSpeech) },
+                onClickBack = ::goBack
             )
         }
         composable(SettingsDestination.TextToSpeech) {
@@ -297,6 +304,7 @@ object SettingsDestination {
     const val About = "about"
     const val TextCorrection = "text_correction"
     const val WordEngine = "word_engine"
+    const val Audio = "audio"
     const val VoiceInput = "voice_input"
     const val VoiceAdvanced = "voice_advanced"
     const val TextToSpeech = "text_to_speech"

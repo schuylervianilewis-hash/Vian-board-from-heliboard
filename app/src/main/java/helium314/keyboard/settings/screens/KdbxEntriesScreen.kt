@@ -73,6 +73,7 @@ import helium314.keyboard.latin.utils.BackButton
 import helium314.keyboard.latin.utils.CloseIcon
 import helium314.keyboard.latin.utils.SearchIcon
 import helium314.keyboard.security.vault.data.SecurityVaultDao
+import helium314.keyboard.security.vault.data.VaultReadResult
 import helium314.keyboard.security.vault.data.VaultEntryEntity
 import helium314.keyboard.security.vault.data.VaultGroupEntity
 import helium314.keyboard.settings.dialogs.VaultFolderNameDialog
@@ -105,6 +106,8 @@ fun KdbxEntriesScreen(
 
     var groups by remember { mutableStateOf<List<VaultGroupEntity>>(emptyList()) }
     var entries by remember { mutableStateOf<List<VaultEntryEntity>>(emptyList()) }
+    var bookmarkedEntryUuids by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var vaultReadError by remember { mutableStateOf(false) }
 
     var currentGroupUuid by rememberSaveable { mutableStateOf<String?>(null) }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
@@ -127,8 +130,36 @@ fun KdbxEntriesScreen(
     }
 
     fun reloadData() {
-        groups = dao.getAllGroups()
-        entries = dao.getAllEntries()
+        val groupResult = dao.getAllGroupsResult()
+        val entryResult = dao.getAllEntriesResult()
+        val bookmarkResult = dao.getBookmarkedEntryUuidsResult()
+        if (groupResult !is VaultReadResult.Success ||
+            entryResult !is VaultReadResult.Success ||
+            bookmarkResult !is VaultReadResult.Success
+        ) {
+            vaultReadError = true
+            groups = emptyList()
+            entries = emptyList()
+            bookmarkedEntryUuids = emptySet()
+            return
+        }
+        groups = groupResult.value
+        entries = entryResult.value
+        bookmarkedEntryUuids = bookmarkResult.value
+        vaultReadError = false
+    }
+
+    fun toggleBookmark(entryUuid: String) {
+        val currentlyBookmarked = entryUuid in bookmarkedEntryUuids
+        if (dao.setEntryBookmarked(entryUuid, !currentlyBookmarked)) {
+            bookmarkedEntryUuids = if (currentlyBookmarked) {
+                bookmarkedEntryUuids - entryUuid
+            } else {
+                bookmarkedEntryUuids + entryUuid
+            }
+        } else {
+            Toast.makeText(context, "Could not update favorite", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun clearSelection() {
@@ -371,7 +402,7 @@ fun KdbxEntriesScreen(
         },
         floatingActionButton = {
             AnimatedVisibility(
-                visible = !isSelectionMode,
+                visible = !isSelectionMode && !vaultReadError,
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
@@ -400,6 +431,18 @@ fun KdbxEntriesScreen(
                     .fillMaxSize()
                     .padding(horizontal = 16.dp)
             ) {
+                if (vaultReadError) {
+                    Text(
+                        text = if (dao.isRecoveryRequired()) {
+                            "The previous Security Vault database is missing. This is not an empty vault. Restore from a trusted KDBX backup."
+                        } else {
+                            "Security Vault storage could not be read. Your data has not been confirmed empty. Do not clear or replace it."
+                        },
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                }
                 if (!isSearchActive && breadcrumbs.isNotEmpty()) {
                     VaultBreadcrumbBar(
                         breadcrumbs = breadcrumbs,
@@ -407,7 +450,20 @@ fun KdbxEntriesScreen(
                     )
                 }
 
-                if (visibleFolders.isEmpty() && visibleEntries.isEmpty()) {
+                if (vaultReadError) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = 72.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "Vault entries were not loaded because storage could not be read.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                } else if (visibleFolders.isEmpty() && visibleEntries.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -499,6 +555,8 @@ fun KdbxEntriesScreen(
                                 folderPathBadge = pathBadge,
                                 isSelectionMode = isSelectionMode,
                                 isSelected = isSelected,
+                                isBookmarked = entry.entryUuid in bookmarkedEntryUuids,
+                                onToggleBookmark = { toggleBookmark(entry.entryUuid) },
                                 onClick = {
                                     if (isSelectionMode) {
                                         toggleEntrySelection(entry.entryUuid)

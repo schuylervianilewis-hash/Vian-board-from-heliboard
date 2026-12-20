@@ -14,6 +14,11 @@ import java.util.UUID
  * Provides optimized, indexed queries for in-keyboard auto-matching,
  * folder tree rendering, and full CRUD operations in Settings.
  */
+sealed class VaultReadResult<out T> {
+    data class Success<T>(val value: T) : VaultReadResult<T>()
+    data class Failure(val cause: Throwable) : VaultReadResult<Nothing>()
+}
+
 class SecurityVaultDao private constructor(
     private val context: Context,
     private val dbHelper: SecurityVaultDatabase
@@ -40,7 +45,7 @@ class SecurityVaultDao private constructor(
             try {
                 l.onSecurityVaultDataChanged()
             } catch (t: Throwable) {
-                LogCatcher.log('E', TAG, "Error invoking vault listener: ${t.message}", t)
+                LogCatcher.log('E', TAG, "Vault listener callback failed")
             }
         }
     }
@@ -73,7 +78,7 @@ class SecurityVaultDao private constructor(
             if (success) notifyDataChanged()
             return success
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "insertOrUpdateGroup error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault group write failed")
             return false
         }
     }
@@ -160,7 +165,7 @@ class SecurityVaultDao private constructor(
             if (success) notifyDataChanged()
             return success
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "renameGroup error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault group rename failed")
             return false
         }
     }
@@ -240,7 +245,7 @@ class SecurityVaultDao private constructor(
             if (success) notifyDataChanged()
             return success
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "moveItems error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault move operation failed")
             return false
         }
     }
@@ -259,7 +264,7 @@ class SecurityVaultDao private constructor(
             }
             return deleteGroupsAndEntriesInternal(nonRootGroupUuids, entryUuids, allGroups)
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "deleteItems error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault delete operation failed")
             return false
         }
     }
@@ -270,7 +275,7 @@ class SecurityVaultDao private constructor(
             if (allGroups.none { it.groupUuid == groupUuid }) return false
             return deleteGroupsAndEntriesInternal(setOf(groupUuid), emptySet(), allGroups)
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "deleteGroup error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault group delete failed")
             return false
         }
     }
@@ -319,6 +324,11 @@ class SecurityVaultDao private constructor(
                     chunk.toTypedArray()
                 )
             }
+            execSQL(
+                "DELETE FROM ${SecurityVaultDatabase.TABLE_BOOKMARKS} " +
+                    "WHERE ${SecurityVaultDatabase.COLUMN_BOOKMARK_ENTRY_UUID} NOT IN " +
+                    "(SELECT ${SecurityVaultDatabase.COLUMN_ENTRY_UUID} FROM ${SecurityVaultDatabase.TABLE_ENTRIES})"
+            )
         }
         deleteAttachmentFiles(attachmentUuidsToDelete)
         val success = deletedRows > 0
@@ -356,7 +366,7 @@ class SecurityVaultDao private constructor(
                 val file = File(dir, "$attUuid.bin")
                 if (file.exists()) file.delete()
             } catch (e: Exception) {
-                LogCatcher.log('W', TAG, "Failed to delete attachment file $attUuid: ${e.message}")
+                LogCatcher.log('W', TAG, "Vault attachment cleanup failed")
             }
         }
     }
@@ -377,32 +387,39 @@ class SecurityVaultDao private constructor(
                 }
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getGroup error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault group lookup failed")
         }
         return null
     }
 
     fun getAllGroups(): List<VaultGroupEntity> = synchronized(this) {
-        val result = mutableListOf<VaultGroupEntity>()
+        when (val result = getAllGroupsResult()) {
+            is VaultReadResult.Success -> result.value
+            is VaultReadResult.Failure ->
+                throw IllegalStateException("Unable to read Security Vault groups", result.cause)
+        }
+    }
+
+    fun getAllGroupsResult(): VaultReadResult<List<VaultGroupEntity>> = synchronized(this) {
+        if (dbHelper.isRecoveryRequired()) {
+            return VaultReadResult.Failure(IllegalStateException("Previously initialized Security Vault database is missing"))
+        }
         try {
+            val result = mutableListOf<VaultGroupEntity>()
             dbHelper.readableDatabase.query(
-                SecurityVaultDatabase.TABLE_GROUPS,
-                null,
-                null,
-                null,
-                null,
-                null,
+                SecurityVaultDatabase.TABLE_GROUPS, null, null, null, null, null,
                 "${SecurityVaultDatabase.COLUMN_GROUP_NAME} ASC"
             ).use { cursor ->
-                while (cursor.moveToNext()) {
-                    result.add(parseGroup(cursor))
-                }
+                while (cursor.moveToNext()) result.add(parseGroup(cursor))
             }
+            VaultReadResult.Success(result)
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getAllGroups error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault group read failed")
+            VaultReadResult.Failure(t)
         }
-        return result
     }
+
+    fun isRecoveryRequired(): Boolean = dbHelper.isRecoveryRequired()
 
     fun getChildGroups(parentGroupUuid: String?): List<VaultGroupEntity> = synchronized(this) {
         val result = mutableListOf<VaultGroupEntity>()
@@ -428,23 +445,22 @@ class SecurityVaultDao private constructor(
                 }
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getChildGroups error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault child-group read failed")
         }
         return result
     }
 
-    fun getGroupCount(): Int = synchronized(this) {
-        try {
-            dbHelper.readableDatabase.rawQuery(
-                "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_GROUPS}",
-                null
-            ).use { cursor ->
-                if (cursor.moveToFirst()) return cursor.getInt(0)
-            }
-        } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getGroupCount error: ${t.message}", t)
+    fun getGroupCount(): Int = getGroupCountOrThrow()
+
+    /** Strict variant for destructive-operation guards; read failures must never look like zero. */
+    fun getGroupCountOrThrow(): Int = synchronized(this) {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_GROUPS}",
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) throw IllegalStateException("Vault group count unavailable")
+            cursor.getInt(0)
         }
-        return 0
     }
 
     // --- Entries CRUD ---
@@ -481,7 +497,7 @@ class SecurityVaultDao private constructor(
             if (success) notifyDataChanged()
             return success
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "insertOrUpdateEntry error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault entry write failed")
             return false
         }
     }
@@ -501,13 +517,18 @@ class SecurityVaultDao private constructor(
                     "${SecurityVaultDatabase.COLUMN_ENTRY_UUID} = ?",
                     arrayOf(entryUuid)
                 )
+                delete(
+                    SecurityVaultDatabase.TABLE_BOOKMARKS,
+                    "${SecurityVaultDatabase.COLUMN_BOOKMARK_ENTRY_UUID} = ?",
+                    arrayOf(entryUuid)
+                )
             }
             deleteAttachmentFiles(attachmentUuids)
             val success = rows > 0
             if (success) notifyDataChanged()
             return success
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "deleteEntry error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault entry delete failed")
             return false
         }
     }
@@ -528,31 +549,36 @@ class SecurityVaultDao private constructor(
                 }
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getEntry error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault entry lookup failed")
         }
         return null
     }
 
     fun getAllEntries(): List<VaultEntryEntity> = synchronized(this) {
-        val result = mutableListOf<VaultEntryEntity>()
+        when (val result = getAllEntriesResult()) {
+            is VaultReadResult.Success -> result.value
+            is VaultReadResult.Failure ->
+                throw IllegalStateException("Unable to read Security Vault entries", result.cause)
+        }
+    }
+
+    fun getAllEntriesResult(): VaultReadResult<List<VaultEntryEntity>> = synchronized(this) {
+        if (dbHelper.isRecoveryRequired()) {
+            return VaultReadResult.Failure(IllegalStateException("Previously initialized Security Vault database is missing"))
+        }
         try {
+            val result = mutableListOf<VaultEntryEntity>()
             dbHelper.readableDatabase.query(
-                SecurityVaultDatabase.TABLE_ENTRIES,
-                null,
-                null,
-                null,
-                null,
-                null,
+                SecurityVaultDatabase.TABLE_ENTRIES, null, null, null, null, null,
                 "${SecurityVaultDatabase.COLUMN_ENTRY_TITLE} COLLATE NOCASE ASC"
             ).use { cursor ->
-                while (cursor.moveToNext()) {
-                    result.add(parseEntry(cursor))
-                }
+                while (cursor.moveToNext()) result.add(parseEntry(cursor))
             }
+            VaultReadResult.Success(result)
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getAllEntries error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault entry read failed")
+            VaultReadResult.Failure(t)
         }
-        return result
     }
 
     fun getEntriesByGroup(groupUuid: String): List<VaultEntryEntity> = synchronized(this) {
@@ -572,7 +598,7 @@ class SecurityVaultDao private constructor(
                 }
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getEntriesByGroup error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault group-entry read failed")
         }
         return result
     }
@@ -595,7 +621,7 @@ class SecurityVaultDao private constructor(
                 }
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getRecentEntries error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault recent-entry read failed")
         }
         return result
     }
@@ -625,23 +651,90 @@ class SecurityVaultDao private constructor(
                 }
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "findByPackageOrUrl error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault credential lookup failed")
         }
         return result
     }
 
-    fun getEntryCount(): Int = synchronized(this) {
-        try {
-            dbHelper.readableDatabase.rawQuery(
-                "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_ENTRIES}",
-                null
-            ).use { cursor ->
-                if (cursor.moveToFirst()) return cursor.getInt(0)
-            }
-        } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getEntryCount error: ${t.message}", t)
+    fun getEntryCount(): Int = getEntryCountOrThrow()
+
+    /** Returns app-only bookmarks keyed by the stable KDBX entry UUID. */
+    /** Strict count used before import; never treat a query failure as an empty vault. */
+    fun getEntryCountOrThrow(): Int = synchronized(this) {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_ENTRIES}",
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) throw IllegalStateException("Vault entry count unavailable")
+            cursor.getInt(0)
         }
-        return 0
+    }
+
+    fun getAttachmentCountOrThrow(): Int = synchronized(this) {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_ATTACHMENTS}",
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) throw IllegalStateException("Vault attachment count unavailable")
+            cursor.getInt(0)
+        }
+    }
+
+    fun getBookmarkedEntryUuids(): Set<String> = synchronized(this) {
+        when (val result = getBookmarkedEntryUuidsResult()) {
+            is VaultReadResult.Success -> result.value
+            is VaultReadResult.Failure ->
+                throw IllegalStateException("Unable to read Security Vault favorites", result.cause)
+        }
+    }
+
+    fun getBookmarkedEntryUuidsResult(): VaultReadResult<Set<String>> = synchronized(this) {
+        if (dbHelper.isRecoveryRequired()) {
+            return VaultReadResult.Failure(IllegalStateException("Previously initialized Security Vault database is missing"))
+        }
+        try {
+            val result = LinkedHashSet<String>()
+            dbHelper.readableDatabase.query(
+                SecurityVaultDatabase.TABLE_BOOKMARKS,
+                arrayOf(SecurityVaultDatabase.COLUMN_BOOKMARK_ENTRY_UUID),
+                null, null, null, null, null
+            ).use { cursor ->
+                while (cursor.moveToNext()) result.add(cursor.getString(0))
+            }
+            VaultReadResult.Success(result)
+        } catch (t: Throwable) {
+            LogCatcher.log('E', TAG, "Vault favorites read failed")
+            VaultReadResult.Failure(t)
+        }
+    }
+
+    fun setEntryBookmarked(entryUuid: String, bookmarked: Boolean): Boolean = synchronized(this) {
+        try {
+            val db = dbHelper.writableDatabase
+            val changed = if (bookmarked) {
+                val values = ContentValues().apply {
+                    put(SecurityVaultDatabase.COLUMN_BOOKMARK_ENTRY_UUID, entryUuid)
+                    put(SecurityVaultDatabase.COLUMN_BOOKMARK_CREATED_AT, System.currentTimeMillis())
+                }
+                db.insertWithOnConflict(
+                    SecurityVaultDatabase.TABLE_BOOKMARKS,
+                    null,
+                    values,
+                    android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE
+                ) != -1L
+            } else {
+                db.delete(
+                    SecurityVaultDatabase.TABLE_BOOKMARKS,
+                    SecurityVaultDatabase.COLUMN_BOOKMARK_ENTRY_UUID + " = ?",
+                    arrayOf(entryUuid)
+                ) > 0
+            }
+            if (changed) notifyDataChanged()
+            changed
+        } catch (t: Throwable) {
+            LogCatcher.log('E', TAG, "Vault favorite update failed")
+            false
+        }
     }
 
     // --- Attachments CRUD ---
@@ -660,7 +753,7 @@ class SecurityVaultDao private constructor(
                 file.writeBytes(blob)
                 "FILE:$attachmentUuid".toByteArray(Charsets.UTF_8)
             } catch (t: Throwable) {
-                LogCatcher.log('E', TAG, "Failed to offload large attachment to disk: ${t.message}", t)
+                LogCatcher.log('E', TAG, "Vault attachment offload failed")
                 blob
             }
         } else {
@@ -686,7 +779,7 @@ class SecurityVaultDao private constructor(
             )
             return rowId != -1L
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "insertOrUpdateAttachment error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault attachment write failed")
             return false
         }
     }
@@ -697,7 +790,7 @@ class SecurityVaultDao private constructor(
                 val file = File(getAttachmentsDir(), "$attachmentUuid.bin")
                 if (file.exists()) file.delete()
             } catch (e: Exception) {
-                LogCatcher.log('W', TAG, "Failed to delete attachment file $attachmentUuid: ${e.message}")
+                LogCatcher.log('W', TAG, "Vault attachment cleanup failed")
             }
 
             val rows = dbHelper.writableDatabase.delete(
@@ -707,7 +800,7 @@ class SecurityVaultDao private constructor(
             )
             return rows > 0
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "deleteAttachment error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault attachment delete failed")
             return false
         }
     }
@@ -730,7 +823,7 @@ class SecurityVaultDao private constructor(
                 }
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getAttachmentsForEntry error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault attachment list read failed")
         }
         return result
     }
@@ -751,7 +844,7 @@ class SecurityVaultDao private constructor(
                 }
             }
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getAttachment error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Vault attachment read failed")
         }
         return null
     }
@@ -761,10 +854,51 @@ class SecurityVaultDao private constructor(
     fun replaceAllWith(
         groups: List<VaultGroupEntity>,
         entries: List<VaultEntryEntity>,
-        attachments: List<VaultAttachmentEntity>
+        attachments: List<VaultAttachmentEntity>,
+        allowReplaceExisting: Boolean = false
     ): Boolean = synchronized(this) {
+        var snapshotCreatedForThisImport = false
+        var replacementTransactionStarted = false
+        var replacementTransactionCommitted = false
         try {
+            val preflightDb = dbHelper.writableDatabase
+            val existingEntries = preflightDb.rawQuery(
+                "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_ENTRIES}", null
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+            val existingGroups = preflightDb.rawQuery(
+                "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_GROUPS}", null
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+            val existingAttachments = preflightDb.rawQuery(
+                "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_ATTACHMENTS}", null
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+            val hasExistingContent = existingEntries > 0 || existingGroups > 0 || existingAttachments > 0
+            if (!allowReplaceExisting && hasExistingContent) {
+                throw IllegalStateException("Replacing a populated Security Vault requires explicit confirmation")
+            }
+            if (allowReplaceExisting && hasExistingContent) {
+                if (!createPreImportSnapshot()) {
+                    throw IllegalStateException("Could not preserve a local recovery snapshot; import was stopped")
+                }
+                snapshotCreatedForThisImport = true
+            }
+
+            replacementTransactionStarted = true
             dbHelper.writableDatabase.transaction {
+                // Repeat the destructive-operation guard inside the transaction in case the
+                // local database changed between preflight and transaction start.
+                val transactionEntries = rawQuery(
+                    "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_ENTRIES}", null
+                ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+                val transactionGroups = rawQuery(
+                    "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_GROUPS}", null
+                ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+                val transactionAttachments = rawQuery(
+                    "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_ATTACHMENTS}", null
+                ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+                if (!allowReplaceExisting && (transactionEntries > 0 || transactionGroups > 0 || transactionAttachments > 0)) {
+                    throw IllegalStateException("Replacing a populated Security Vault requires explicit confirmation")
+                }
+
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_ATTACHMENTS}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_ENTRIES}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_GROUPS}")
@@ -776,7 +910,9 @@ class SecurityVaultDao private constructor(
                         put(SecurityVaultDatabase.COLUMN_GROUP_NAME, g.name)
                         put(SecurityVaultDatabase.COLUMN_GROUP_ICON_ID, g.iconId)
                     }
-                    insert(SecurityVaultDatabase.TABLE_GROUPS, null, cv)
+                    if (insert(SecurityVaultDatabase.TABLE_GROUPS, null, cv) == -1L) {
+                        throw IllegalStateException("Vault group replacement insert failed")
+                    }
                 }
 
                 for (e in entries) {
@@ -792,7 +928,9 @@ class SecurityVaultDao private constructor(
                         put(SecurityVaultDatabase.COLUMN_ENTRY_CUSTOM_FIELDS, e.customFieldsJson)
                         put(SecurityVaultDatabase.COLUMN_ENTRY_UPDATED_AT, e.updatedAt)
                     }
-                    insert(SecurityVaultDatabase.TABLE_ENTRIES, null, cv)
+                    if (insert(SecurityVaultDatabase.TABLE_ENTRIES, null, cv) == -1L) {
+                        throw IllegalStateException("Vault entry replacement insert failed")
+                    }
                 }
 
                 for (a in attachments) {
@@ -804,36 +942,203 @@ class SecurityVaultDao private constructor(
                         put(SecurityVaultDatabase.COLUMN_ATTACHMENT_MIME_TYPE, a.mimeType)
                         put(SecurityVaultDatabase.COLUMN_ATTACHMENT_DATA_BLOB, storedBlob)
                     }
-                    insert(SecurityVaultDatabase.TABLE_ATTACHMENTS, null, cv)
+                    if (insert(SecurityVaultDatabase.TABLE_ATTACHMENTS, null, cv) == -1L) {
+                        throw IllegalStateException("Vault attachment replacement insert failed")
+                    }
                 }
+
+                // Keep bookmarks for UUIDs still present in the imported KDBX; prune orphaned ones.
+                execSQL(
+                    "DELETE FROM ${SecurityVaultDatabase.TABLE_BOOKMARKS} " +
+                        "WHERE ${SecurityVaultDatabase.COLUMN_BOOKMARK_ENTRY_UUID} NOT IN " +
+                        "(SELECT ${SecurityVaultDatabase.COLUMN_ENTRY_UUID} FROM ${SecurityVaultDatabase.TABLE_ENTRIES})"
+                )
             }
-            LogCatcher.log('I', TAG, "Bulk replaced vault data: ${groups.size} groups, ${entries.size} entries, ${attachments.size} attachments")
+            replacementTransactionCommitted = true
+            dbHelper.markRecovered()
+            LogCatcher.log('I', TAG, "Security Vault data replacement committed")
             notifyDataChanged()
             return true
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "replaceAllWith transaction error: ${t.message}", t)
+            if (snapshotCreatedForThisImport) {
+                val restored = runCatching { restorePreImportSnapshot() }.getOrDefault(false)
+                if (!restored) {
+                    LogCatcher.log('E', TAG, "Security Vault pre-import rollback restore failed")
+                }
+            } else if (replacementTransactionStarted && !replacementTransactionCommitted) {
+                // No populated local vault existed to snapshot; remove any newly staged files.
+                attachments.forEach { attachment ->
+                    runCatching {
+                        File(getAttachmentsDir(), "${attachment.attachmentUuid}.bin").delete()
+                    }
+                }
+            }
+            LogCatcher.log('E', TAG, "Security Vault data replacement failed")
             return false
+        }
+    }
+
+    private fun recoverySnapshotDir(): File =
+        File(context.noBackupFilesDir, "vault_import_recovery")
+
+    private fun recoverySnapshotTempDir(): File =
+        File(context.noBackupFilesDir, "vault_import_recovery_tmp")
+
+    private fun recoverySnapshotPreviousDir(): File =
+        File(context.noBackupFilesDir, "vault_import_recovery_previous")
+
+    fun hasPreImportSnapshot(): Boolean {
+        val dir = recoverySnapshotDir()
+        return File(dir, SecurityVaultDatabase.DATABASE_NAME).isFile &&
+            File(dir, "snapshot_timestamp.txt").isFile
+    }
+
+    /** Creates a single rolling app-private snapshot before a confirmed KDBX replacement. */
+    private fun createPreImportSnapshot(): Boolean {
+        return try {
+            val database = dbHelper.writableDatabase
+            database.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { cursor ->
+                while (cursor.moveToNext()) { /* consume checkpoint result */ }
+            }
+            dbHelper.close()
+
+            val sourceDb = File(context.noBackupFilesDir, SecurityVaultDatabase.DATABASE_NAME)
+            if (!sourceDb.isFile) return false
+
+            // Build and validate the new snapshot separately. The previous good snapshot is
+            // retained until the new DB, WAL and attachment copy are complete.
+            val tempDir = recoverySnapshotTempDir()
+            if (tempDir.exists() && !tempDir.deleteRecursively()) return false
+            if (!tempDir.mkdirs() && !tempDir.isDirectory) return false
+
+            sourceDb.copyTo(File(tempDir, SecurityVaultDatabase.DATABASE_NAME), overwrite = true)
+            val sourceWal = File(sourceDb.absolutePath + "-wal")
+            if (sourceWal.isFile) {
+                sourceWal.copyTo(
+                    File(tempDir, SecurityVaultDatabase.DATABASE_NAME + "-wal"),
+                    overwrite = true
+                )
+            }
+
+            val sourceAttachments = getAttachmentsDir()
+            if (sourceAttachments.exists() && !sourceAttachments.copyRecursively(
+                    File(tempDir, "vault_attachments"),
+                    overwrite = true
+                )
+            ) return false
+
+            File(tempDir, "snapshot_timestamp.txt").writeText(System.currentTimeMillis().toString())
+
+            val tempDb = File(tempDir, SecurityVaultDatabase.DATABASE_NAME)
+            val validationDb = android.database.sqlite.SQLiteDatabase.openDatabase(
+                tempDb.absolutePath,
+                null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+            )
+            val isValid = try {
+                validationDb.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                    cursor.moveToFirst() && cursor.getString(0) == "ok"
+                }
+            } finally {
+                validationDb.close()
+            }
+            if (!isValid) return false
+
+            val finalDir = recoverySnapshotDir()
+            val previousDir = recoverySnapshotPreviousDir()
+            if (previousDir.exists() && !previousDir.deleteRecursively()) return false
+            val hadPreviousSnapshot = finalDir.exists()
+            if (hadPreviousSnapshot && !finalDir.renameTo(previousDir)) return false
+            if (!tempDir.renameTo(finalDir)) {
+                if (hadPreviousSnapshot) previousDir.renameTo(finalDir)
+                return false
+            }
+            previousDir.deleteRecursively()
+            true
+        } catch (t: Throwable) {
+            LogCatcher.log('E', TAG, "Security Vault pre-import snapshot failed")
+            false
+        }
+    }
+
+    /** Restores the last pre-import local snapshot; the snapshot remains available until replaced. */
+    fun restorePreImportSnapshot(): Boolean = synchronized(this) {
+        try {
+            val snapshotDir = recoverySnapshotDir()
+            val snapshotDb = File(snapshotDir, SecurityVaultDatabase.DATABASE_NAME)
+            if (!snapshotDb.isFile || !File(snapshotDir, "snapshot_timestamp.txt").isFile) return false
+
+            // Validate the snapshot before touching the current database.
+            val stagedAttachments = File(context.noBackupFilesDir, "vault_attachments_restore_tmp")
+            if (stagedAttachments.exists() && !stagedAttachments.deleteRecursively()) return false
+            val snapshotAttachments = File(snapshotDir, "vault_attachments")
+            if (snapshotAttachments.exists() && !snapshotAttachments.copyRecursively(
+                    stagedAttachments,
+                    overwrite = true
+                )
+            ) return false
+
+            val checkDb = android.database.sqlite.SQLiteDatabase.openDatabase(
+                snapshotDb.absolutePath,
+                null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+            )
+            val isValid = try {
+                checkDb.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                    cursor.moveToFirst() && cursor.getString(0) == "ok"
+                }
+            } finally {
+                checkDb.close()
+            }
+            if (!isValid) return false
+
+            dbHelper.close()
+            val currentDb = File(context.noBackupFilesDir, SecurityVaultDatabase.DATABASE_NAME)
+            File(currentDb.absolutePath + "-wal").delete()
+            File(currentDb.absolutePath + "-shm").delete()
+            snapshotDb.copyTo(currentDb, overwrite = true)
+            val snapshotWal = File(snapshotDb.absolutePath + "-wal")
+            if (snapshotWal.isFile) {
+                snapshotWal.copyTo(
+                    File(currentDb.absolutePath + "-wal"),
+                    overwrite = true
+                )
+            }
+
+            val currentAttachments = getAttachmentsDir()
+            if (currentAttachments.exists() && !currentAttachments.deleteRecursively()) return false
+            if (stagedAttachments.exists() && !stagedAttachments.renameTo(currentAttachments)) {
+                if (!stagedAttachments.copyRecursively(currentAttachments, overwrite = true)) return false
+            }
+            dbHelper.markRecovered()
+            notifyDataChanged()
+            true
+        } catch (t: Throwable) {
+            LogCatcher.log('E', TAG, "Security Vault pre-import restore failed")
+            false
         }
     }
 
     fun clearAll(): Boolean = synchronized(this) {
         try {
-            try {
-                getAttachmentsDir().deleteRecursively()
-            } catch (e: Exception) {
-                LogCatcher.log('W', TAG, "Failed to clear attachments directory: ${e.message}")
-            }
-
             dbHelper.writableDatabase.transaction {
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_ATTACHMENTS}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_ENTRIES}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_GROUPS}")
+                execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_BOOKMARKS}")
             }
+            runCatching { getAttachmentsDir().deleteRecursively() }
+                .onFailure { LogCatcher.log('W', TAG, "Security Vault attachment cleanup failed") }
+            recoverySnapshotDir().deleteRecursively()
+            recoverySnapshotTempDir().deleteRecursively()
+            recoverySnapshotPreviousDir().deleteRecursively()
+            File(context.noBackupFilesDir, "vault_attachments_restore_tmp").deleteRecursively()
+            dbHelper.markRecovered()
             LogCatcher.log('I', TAG, "Security Vault database completely cleared")
             notifyDataChanged()
             return true
         } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "clearAll error: ${t.message}", t)
+            LogCatcher.log('E', TAG, "Security Vault clear operation failed")
             return false
         }
     }
@@ -883,7 +1188,7 @@ class SecurityVaultDao private constructor(
                 try {
                     file.readBytes()
                 } catch (t: Throwable) {
-                    LogCatcher.log('E', TAG, "Failed to read attachment file $fileUuid: ${t.message}", t)
+                    LogCatcher.log('E', TAG, "Security Vault attachment file read failed")
                     null
                 }
             } else null

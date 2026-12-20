@@ -1,0 +1,3 @@
+[submodule "app/src/main/jni/rhvoice/upstream"]
+	path = app/src/main/jni/rhvoice/upstream
+	url = https://github.com/RHVoice/RHVoice.git

@@ -22,7 +22,7 @@ class AccordionFolderAdapter(
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     enum class FilterMode {
-        ALL, RECENT, FOLDERS
+        FAVORITES, ALL, RECENT, FOLDERS
     }
 
     enum class SortMode {
@@ -34,12 +34,13 @@ class AccordionFolderAdapter(
         data class Entry(val entry: VaultEntryEntity, val parentGroup: VaultGroupEntity?) : ListItem()
     }
 
-    private var filterMode: FilterMode = FilterMode.ALL
+    private var filterMode: FilterMode = FilterMode.FAVORITES
     private var sortMode: SortMode = SortMode.NAME
 
     private var allGroups: List<VaultGroupEntity> = emptyList()
     private var allEntries: List<VaultEntryEntity> = emptyList()
     private var recentEntries: List<VaultEntryEntity> = emptyList()
+    private var bookmarkedEntryUuids: Set<String> = emptySet()
 
     private val expandedGroupUuids = mutableSetOf<String>()
     private val displayItems = mutableListOf<ListItem>()
@@ -52,11 +53,13 @@ class AccordionFolderAdapter(
     fun setData(
         groups: List<VaultGroupEntity>,
         entries: List<VaultEntryEntity>,
-        recent: List<VaultEntryEntity>
+        recent: List<VaultEntryEntity>,
+        bookmarkedEntryUuids: Set<String> = emptySet()
     ) {
         this.allGroups = groups
         this.allEntries = entries
         this.recentEntries = recent
+        this.bookmarkedEntryUuids = bookmarkedEntryUuids
         // By default expand root folders or the first group
         if (expandedGroupUuids.isEmpty() && groups.isNotEmpty()) {
             expandedGroupUuids.add(groups.first().groupUuid)
@@ -92,6 +95,17 @@ class AccordionFolderAdapter(
     private fun rebuildDisplayItems() {
         displayItems.clear()
         when (filterMode) {
+            FilterMode.FAVORITES -> {
+                val favorites = allEntries.filter { it.entryUuid in bookmarkedEntryUuids }
+                val sortedFavorites = if (sortMode == SortMode.NAME) {
+                    favorites.sortedBy { it.title.lowercase() }
+                } else {
+                    favorites.sortedByDescending { it.updatedAt }
+                }
+                for (entry in sortedFavorites) {
+                    displayItems.add(ListItem.Entry(entry, allGroups.find { it.groupUuid == entry.groupUuid }))
+                }
+            }
             FilterMode.RECENT -> {
                 val sortedRecent = if (sortMode == SortMode.NAME) {
                     recentEntries.sortedBy { it.title.lowercase() }

@@ -55,6 +55,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -266,6 +268,8 @@ internal fun VaultEntryItemCard(
     folderPathBadge: String? = null,
     isSelectionMode: Boolean = false,
     isSelected: Boolean = false,
+    isBookmarked: Boolean = false,
+    onToggleBookmark: () -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -353,11 +357,23 @@ internal fun VaultEntryItemCard(
                     }
                     if (isKeyMismatched) {
                         Text(
-                            text = "Key Mismatched • Re-import KDBX",
+                            text = "Vault key unavailable • Restore from trusted KDBX",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error
                         )
                     }
+                }
+                IconButton(
+                    onClick = onToggleBookmark,
+                    modifier = Modifier.semantics {
+                        contentDescription = if (isBookmarked) "Remove from Favorites" else "Add to Favorites"
+                    }
+                ) {
+                    Text(
+                        text = if (isBookmarked) "★" else "☆",
+                        color = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 22.sp
+                    )
                 }
                 if (isSelectionMode) {
                     Checkbox(

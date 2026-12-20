@@ -7,6 +7,8 @@ import androidx.test.core.app.ApplicationProvider
 import helium314.keyboard.latin.database.VaultDao
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.security.VaultSessionManager
+import helium314.keyboard.security.autofill.AutofillAuthorizationManager
+import java.io.File
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import kotlin.test.BeforeTest
@@ -18,7 +20,6 @@ import kotlin.test.assertTrue
 @RunWith(RobolectricTestRunner::class)
 class VaultLockoutTest {
     private lateinit var context: Context
-
     private val validPattern = listOf(0, 1, 2, 5, 8)
     private val wrongPattern = listOf(0, 3, 6, 7, 8)
 
@@ -38,26 +39,19 @@ class VaultLockoutTest {
             assertFalse(VaultSessionManager.isLockedOut(context), "Attempt ${attempt + 1} should not lock out")
             assertEquals(attempt + 1, VaultSessionManager.getFailedAttemptCount(context))
         }
-
-        // 5th failed attempt triggers 30s cooldown
         assertFalse(VaultSessionManager.verifyPattern(context, wrongPattern))
         assertTrue(VaultSessionManager.isLockedOut(context))
         val remainingMs = VaultSessionManager.getLockoutRemainingMs(context)
         assertTrue(remainingMs in 1L..VaultSessionManager.LOCKOUT_DURATION_MS)
         assertEquals(VaultSessionManager.MAX_FAILED_ATTEMPTS, VaultSessionManager.getFailedAttemptCount(context))
-
-        // Valid pattern must remain blocked while locked out
         assertFalse(VaultSessionManager.verifyPattern(context, validPattern))
         assertTrue(VaultSessionManager.isLockedOut(context))
     }
 
     @Test
     fun validUnlockBeforeLockout_resetsFailedAttemptCounter() {
-        repeat(3) {
-            assertFalse(VaultSessionManager.verifyPattern(context, wrongPattern))
-        }
+        repeat(3) { assertFalse(VaultSessionManager.verifyPattern(context, wrongPattern)) }
         assertEquals(3, VaultSessionManager.getFailedAttemptCount(context))
-
         assertTrue(VaultSessionManager.verifyPattern(context, validPattern))
         assertEquals(0, VaultSessionManager.getFailedAttemptCount(context))
         assertFalse(VaultSessionManager.isLockedOut(context))
@@ -68,14 +62,9 @@ class VaultLockoutTest {
         val secPattern = listOf(2, 4, 6, 7, 8)
         VaultSessionManager.setSeparatePatternsEnabled(context, true)
         assertTrue(VaultSessionManager.saveSecurityPattern(context, secPattern))
-
-        repeat(5) {
-            assertFalse(VaultSessionManager.verifySecurityPattern(context, wrongPattern))
-        }
+        repeat(5) { assertFalse(VaultSessionManager.verifySecurityPattern(context, wrongPattern)) }
         assertTrue(VaultSessionManager.isLockedOut(context))
         assertFalse(VaultSessionManager.verifySecurityPattern(context, secPattern))
-
-        // Successful biometric/settings session start clears lockout
         VaultSessionManager.startSettingsSession(context)
         assertFalse(VaultSessionManager.isLockedOut(context))
         assertEquals(0, VaultSessionManager.getFailedAttemptCount(context))
@@ -84,13 +73,10 @@ class VaultLockoutTest {
 
     @Test
     fun expiredLockoutTimestamp_resetsCleanly() {
-        repeat(5) {
-            assertFalse(VaultSessionManager.verifyPattern(context, wrongPattern))
-        }
+        repeat(5) { assertFalse(VaultSessionManager.verifyPattern(context, wrongPattern)) }
         assertTrue(VaultSessionManager.isLockedOut(context))
-
-        // Simulate cooldown completion & process restart via resetLockout + past timestamp check
-        VaultSessionManager.resetLockout(null) // clear in-memory cache only
+        // Simulate a fresh process migrating an expired legacy preference state.
+        File(context.noBackupFilesDir, "security_vault_lockout.properties").delete()
         context.prefs().edit(commit = true) {
             putLong("pref_vault_lockout_until_ms", System.currentTimeMillis() - 1000L)
             putInt("pref_vault_failed_attempts", 5)
@@ -102,11 +88,111 @@ class VaultLockoutTest {
     }
 
     @Test
+    fun lockoutGenerationChangesWhenLockoutStartsAndIsReset() {
+        val initialGeneration = VaultSessionManager.getLockoutGeneration(context)
+        repeat(5) { assertFalse(VaultSessionManager.verifyPattern(context, wrongPattern)) }
+        val lockedGeneration = VaultSessionManager.getLockoutGeneration(context)
+        assertEquals(initialGeneration + 1L, lockedGeneration)
+        VaultSessionManager.startSettingsSession(context)
+        assertEquals(lockedGeneration + 1L, VaultSessionManager.getLockoutGeneration(context))
+    }
+
+    @Test
+    fun authenticationCredentialChangesRevokeOutstandingAutofillGrants() {
+        assertAutofillGrantRevokedAfter {
+            assertTrue(VaultSessionManager.savePattern(context, listOf(0, 2, 4, 6, 8)))
+        }
+        assertAutofillGrantRevokedAfter {
+            assertTrue(VaultSessionManager.saveSecurityPattern(context, listOf(1, 3, 5, 7, 8)))
+        }
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.setSeparatePatternsEnabled(context, true)
+        }
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.clearPattern(context)
+        }
+    }
+
+    @Test
+    fun authenticationMethodAndGatekeeperChangesRevokeOutstandingAutofillGrants() {
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.setBiometricEnabled(context, true)
+        }
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.setPhonePinEnabled(context, true)
+        }
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.setPrimaryUnlockMethod(
+                context,
+                VaultSessionManager.UnlockMethod.BIOMETRIC
+            )
+        }
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.setBackupUnlockMethod(
+                context,
+                VaultSessionManager.UnlockMethod.DEVICE_PIN
+            )
+        }
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.setGatekeeperEnabled(context, false)
+        }
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.setSecurityVaultGatekeeperEnabled(context, false)
+        }
+    }
+
+    @Test
+    fun authenticationSettingChangeIsBlockedWhenGrantRevocationCannotPersist() {
+        val lockFile = File(context.noBackupFilesDir, "security_vault_lockout.lock")
+        lockFile.deleteRecursively()
+        assertTrue(lockFile.mkdir())
+        try {
+            VaultSessionManager.setBiometricEnabled(context, true)
+            assertFalse(VaultSessionManager.isBiometricEnabled(context))
+            assertEquals(-1L, VaultSessionManager.getLockoutGeneration(context))
+        } finally {
+            lockFile.deleteRecursively()
+        }
+        assertTrue(VaultSessionManager.getLockoutGeneration(context) >= 0L)
+    }
+
+    @Test
+    fun changingAuthenticationConfigurationDoesNotResetFailedAttemptCounter() {
+        repeat(2) { assertFalse(VaultSessionManager.verifyPattern(context, wrongPattern)) }
+        assertEquals(2, VaultSessionManager.getFailedAttemptCount(context))
+        assertAutofillGrantRevokedAfter {
+            VaultSessionManager.setSecurityVaultGatekeeperEnabled(context, false)
+        }
+        assertEquals(2, VaultSessionManager.getFailedAttemptCount(context))
+    }
+
+    private fun assertAutofillGrantRevokedAfter(change: () -> Unit) {
+        val generation = VaultSessionManager.getLockoutGeneration(context)
+        assertTrue(AutofillAuthorizationManager.grant(generation))
+        assertTrue(AutofillAuthorizationManager.isAuthorized(generation))
+        change()
+        val updatedGeneration = VaultSessionManager.getLockoutGeneration(context)
+        assertTrue(updatedGeneration > generation)
+        assertFalse(AutofillAuthorizationManager.isAuthorized(updatedGeneration))
+    }
+
+    @Test
+    fun persistedLockoutFileOverridesStaleSharedPreferences() {
+        repeat(4) { assertFalse(VaultSessionManager.verifyPattern(context, wrongPattern)) }
+        context.prefs().edit(commit = true) {
+            putInt("pref_vault_failed_attempts", 0)
+            remove("pref_vault_lockout_until_ms")
+        }
+        assertEquals(4, VaultSessionManager.getFailedAttemptCount(context))
+        assertFalse(VaultSessionManager.verifyPattern(context, wrongPattern))
+        assertTrue(VaultSessionManager.isLockedOut(context))
+        assertEquals(5, context.prefs().getInt("pref_vault_failed_attempts", -1))
+    }
+
+    @Test
     fun vaultDaoAddOrUpdate_failsClosedWithoutPlaintextWhenKeyStoreUnavailable() {
         val dao = VaultDao.getInstance(context)
         dao.clear()
-        // On Robolectric JVM there is no AndroidKeyStore provider; addOrUpdate must fail closed (-1L)
-        // and must NOT fall back to writing plaintext rows into SQLite.
         val result = dao.addOrUpdate(shortcut = "pin", phrase = "9942", notes = "secret")
         assertEquals(-1L, result)
         assertTrue(dao.getAll().isEmpty())
@@ -118,7 +204,6 @@ class VaultLockoutTest {
         assertEquals(4 * 60 * 1000L, VaultSessionManager.DEFAULT_PRIVACY_SESSION_DURATION_MS)
         assertEquals(3 * 60 * 1000L, VaultSessionManager.getSecurityTimeoutMs(context))
         assertEquals(4 * 60 * 1000L, VaultSessionManager.getPrivacyTimeoutMs(context))
-
         VaultSessionManager.startSecuritySession(context)
         VaultSessionManager.startPrivacySession(context)
         assertTrue(VaultSessionManager.isSecuritySessionValid())
@@ -134,11 +219,8 @@ class VaultLockoutTest {
         VaultSessionManager.startSecuritySession(context)
         VaultSessionManager.startPrivacySession(context)
         VaultSessionManager.startSettingsSession(context)
-
         assertTrue(VaultSessionManager.getSecuritySessionRemainingMs() > 5 * 60 * 1000L)
         assertTrue(VaultSessionManager.getPrivacySessionRemainingMs() <= 2 * 60 * 1000L)
-
-        // Closing the keyboard calls lockVaults(), wiping both keyboard vaults with zero effect on settings session
         VaultSessionManager.lockVaults()
         assertFalse(VaultSessionManager.isSecuritySessionValid())
         assertFalse(VaultSessionManager.isPrivacySessionValid())

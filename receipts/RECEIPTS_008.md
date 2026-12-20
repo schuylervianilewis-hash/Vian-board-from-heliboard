@@ -8,6 +8,7 @@
   - `app/proguard-rules.pro`
   - `app/src/main/res/raw/keep.xml`
   - `app/src/main/res/values/strings.xml`
+  - `.github/workflows/build-apk.yml` (extend the existing focused unit-test step to execute the new Autofill and lockout tests)
   - `BLUEPRINT.md`
   - `receipts/RECEIPTS_008.md` (new; `RECEIPTS_007.md` closed at 456 lines under the 500-line cap)
 - **What was actually done**:
@@ -431,3 +432,177 @@
 - **Known issue or follow-up needed**:
   - Condition 11 finding: `MASTER_PLAN.md` does not exist at repo root (only historical notes in `receipts/RECEIPTS_001.md`/`002.md`); not created unprompted.
   - Condition 12 finding: Gitignored local container files `debug.keystore`, `debug.keystore.base64`, `.env` (0 bytes), and `.build-outputs/app-debug.apk`, plus fallback `"android"`/`"androiddebugkey"` strings in `app/build.gradle.kts` (`lines 34-36`) remain on disk (covered by `.gitignore` for Git push, left untouched per system keystore/signingConfig rules; verify excluded from ZIP archive if exporting via ZIP).
+
+### Receipt 008-15
+- **Timestamp**: 2026-12-10
+- **Requested**:
+  - Complete the deferred RHVoice `:tts` process startup isolation so Android's dedicated TTS process does not initialize the keyboard's general application startup stack.
+- **Exact files touched**:
+  - `app/src/main/java/helium314/keyboard/latin/App.kt`
+  - `app/src/test/java/helium314/keyboard/tts/TtsIntegrationTest.kt`
+  - `BLUEPRINT.md`
+  - `receipts/RECEIPTS_008.md`
+- **What was changed**:
+  1. Changed `App.onCreate()` to resolve the process name once and return before all keyboard/general startup initialization for both `:voice` and `:tts`.
+  2. Preserved the existing `:voice` lightweight behavior and the main process's full startup path. The TTS service remains separately registered in the manifest and continues using its own context-based RHVoice storage, preferences, package state, diagnostics, and lazy engine manager.
+  3. Added regression assertions proving `:voice` and `:tts` skip keyboard-stack initialization, the main process does not, and an unknown process name fails open.
+  4. Updated the Phase 128 blueprint entry. No Autofill, manifest, package-import, native-engine, permission, or UI changes were made.
+- **Verification status**:
+  - Source-level dependency audit confirmed the service startup path uses Android `Context`, `TtsPaths`, `TtsPrefsStore`, `TtsPackageManager` read paths, `TtsDiagnostics`, and `RhVoiceEngineManager`; it does not require `Settings`, `SubtypeSettings`, `RichInputMethodManager`, or `Defaults` initialization.
+  - `TtsPackageManager` uses `LogCatcher` only in import/delete operations initiated by the main-process settings UI; the TTS service's readiness/voice-resolution read paths do not call those logging methods. TTS runtime diagnostics remain in the dedicated TTS diagnostic files.
+  - Automated verification is pending the GitHub Actions run for the new commit. No physical-device speech, memory, or process inspection has been performed.
+- **Deviation / follow-up**:
+  - None. Keep the PR draft and unmerged. On-device QA must confirm the service starts, reads imported packages/preferences, speaks on demand, stops/unloads, and does not start the IME stack in `:tts`.
+
+
+### Receipt 008-16
+- **Timestamp**: 2026-12-10
+- **Requested**:
+  - Group Voice Input and Text-to-Speech beneath a new Audio item on the main Settings page, with Audio and both child screens remaining separate pages.
+- **Exact files touched**:
+  - `app/src/main/java/helium314/keyboard/settings/screens/AudioSettingsScreen.kt` (new)
+  - `app/src/main/java/helium314/keyboard/settings/screens/MainSettingsScreen.kt`
+  - `app/src/main/java/helium314/keyboard/settings/SettingsNavHost.kt`
+  - `app/src/main/res/values/strings.xml`
+  - `BLUEPRINT.md`
+  - `receipts/RECEIPTS_008.md`
+- **What was changed**:
+  1. Added an Audio landing screen with separate Voice Input and Text-to-Speech navigation rows.
+  2. Replaced the two top-level main Settings rows with one Audio row.
+  3. Added the Audio navigation destination while retaining the existing Voice Input and Text-to-Speech destinations.
+  4. Left Android's `TtsSettingsActivity` routing untouched; its `screen` extra still targets Text-to-Speech directly.
+  5. Did not modify either feature screen, Whisper/RHVoice engines, workers, manifests, permissions, or Autofill.
+- **Verification status**:
+  - Source edits were checked for exact route/callback anchors before writing.
+  - Pending branch read-back, GitHub Actions build/test, and on-device navigation checks. No runtime verification is claimed by this receipt.
+- **Deviation / follow-up**:
+  - None. Keep PR #1 draft and unmerged. On device, verify Main Settings → Audio → Voice Input and Main Settings → Audio → Text-to-Speech, back navigation, and Android System TTS Settings opening directly on Text-to-Speech.
+
+
+### Receipt 008-17
+- **Timestamp**: 2026-12-10
+- **Requested**:
+  - Implement the agreed native Android Autofill integration using the existing Security Vault, strict app/domain matching, configured authentication, and a 30-second authorization window. Keep the change limited to required files.
+- **Exact files touched**:
+  - `app/src/main/AndroidManifest.xml`
+  - `app/src/main/java/helium314/keyboard/latin/App.kt`
+  - `app/src/main/java/helium314/keyboard/security/VaultSessionManager.kt`
+  - `app/src/main/java/helium314/keyboard/security/VaultLockoutStore.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillAuthActivity.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillAuthorizationManager.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillDatasetFactory.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillMatchPolicy.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillPatternView.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillStructureParser.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillVaultReader.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/autofill/VianboardAutofillService.kt` (new)
+  - `app/src/main/java/helium314/keyboard/security/vault/crypto/VaultCryptoManager.kt`
+  - `app/src/main/res/values/strings.xml`
+  - `app/src/main/res/xml/autofill_service.xml` (new)
+  - `app/src/test/java/helium314/keyboard/VaultLockoutTest.kt`
+  - `app/src/test/java/helium314/keyboard/latin/AutofillProcessIsolationTest.kt` (new)
+  - `app/src/test/java/helium314/keyboard/security/autofill/AutofillAuthorizationManagerTest.kt` (new)
+  - `app/src/test/java/helium314/keyboard/security/autofill/AutofillMatchPolicyTest.kt` (new)
+  - `BLUEPRINT.md`
+  - `receipts/RECEIPTS_008.md`
+- **What was changed**:
+  1. Registered the native Autofill provider and authentication activity in a dedicated `:autofill` process, excluded from keyboard-stack initialization.
+  2. Added read-only access to existing vault rows and strict package/domain matching; ambiguous structures and cross-origin forms fail closed. New-password and confirmation fields are not selected as login-password targets.
+  3. Added username/password dataset construction with per-dataset authentication. Account labels show only title and username; passwords are decrypted only after successful authentication. Pattern entry preserves the existing default stealth rendering.
+  4. Added a 30-second process-local Autofill authorization that does not modify the normal Security Vault session. The grant is tied to a cross-process lockout generation; a new lockout or an explicit lockout reset invalidates it, and process death/cancellation/expiry clears it.
+  5. Added a no-key-generation decryption path so missing Android Keystore material cannot be silently replaced by a new empty key during Autofill.
+  6. Moved the existing brute-force attempt/lockout state to a private cross-process lock-protected metadata file, with migration/mirroring of existing preference values. This prevents the isolated Autofill process and main process from maintaining stale independent lockout counters. The file contains only counters/deadlines/generation, not credentials.
+  7. Kept save/update prompts, TOTP, AccessibilityService, and continuous scanning out of scope. API 24–25 continue to use manual vault access.
+  8. Added focused tests for package/domain matching, authorization-generation invalidation, Autofill process isolation, and lockout state consistency.
+- **Verification status**:
+  - Repository source and current branch were inspected before editing.
+  - Code and focused tests have been committed and read back from the branch. The existing APK workflow was extended to execute the new focused tests as well as the existing TTS integration test; the resulting GitHub Actions run is pending.
+  - No local Gradle build, emulator run, or physical-device Autofill test has been performed in this environment. Do not treat this receipt as runtime verification.
+- **Deviation / follow-up**:
+  - The cross-process lockout metadata change was added because a dedicated `:autofill` process would otherwise have a separate stale in-memory brute-force counter. A monotonic lockout generation is included so an active 30-second Autofill grant is invalidated when a new lockout begins or is explicitly reset.
+  - Keep PR #1 draft and unmerged. On-device QA must verify enabling Vianboard under Android Settings → Passwords & accounts (Autofill service), app and website matches, primary and backup authentication methods, 30-second expiry, lockout invalidation, cancellation, process death, and API 24–25 manual fallback.
+
+
+### Receipt 008-18
+- **Timestamp**: 2026-12-10
+- **Requested**:
+  - Continue the Security Vault Autofill implementation, fix the observed Kotlin compilation failure, and close security-review gaps without expanding feature scope.
+- **Exact files touched**:
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillAuthActivity.kt`
+  - `app/src/main/java/helium314/keyboard/security/VaultLockoutStore.kt`
+  - `app/src/main/java/helium314/keyboard/security/autofill/AutofillStructureParser.kt`
+  - `app/src/test/java/helium314/keyboard/security/autofill/AutofillStructureParserTest.kt` (new)
+  - `.github/workflows/build-apk.yml`
+  - `BLUEPRINT.md`
+  - `receipts/RECEIPTS_008.md`
+- **What was changed**:
+  1. Replaced the unresolved AutofillManager.EXTRA_AUTHENTICATION_RESULT SDK reference with the documented API 26+ platform intent-extra key. No SDK, dependency, or build-tool version was changed.
+  2. Changed cross-process lockout-generation read failure to return -1, which the Autofill authorization manager already rejects. This prevents an unavailable/corrupt lockout state from being mistaken for a valid authorization generation.
+  3. Changed the AssistStructure parser to collect distinct candidate Autofill IDs and fail closed when more than one username or password target exists. It no longer silently selects the first of multiple candidate fields.
+  4. Added parser ambiguity regression tests and wired the suite into the existing GitHub Actions unit-test task.
+- **Verification status**:
+  - Source changes are prepared for commit on fix/rhvoice-native-build, the head branch of draft PR #1. The PR targets main, so its existing pull-request workflow should run on the push.
+  - No successful build, test run, APK artifact, or device QA is claimed until GitHub Actions completes and its artifacts/results are inspected.
+- **Deviation / follow-up**:
+  - No new Autofill feature was added. Save/update prompts, TOTP, AccessibilityService, and continuous scanning remain out of scope.
+  - Device QA remains required for provider enablement, strict package/domain matching, primary and backup authentication, account selection, cancellation, lockout invalidation, 30-second expiry, process death, actual field filling, and API 24–25 manual fallback.
+
+
+### Receipt 008-19
+- **Timestamp**: 2026-12-10
+- **Requested**:
+  - Close the audit finding where changing Security Vault authentication credentials or settings could leave a previously issued 30-second Autofill authorization valid.
+- **Exact files touched**:
+  - `app/src/main/java/helium314/keyboard/security/VaultLockoutStore.kt`
+  - `app/src/main/java/helium314/keyboard/security/VaultSessionManager.kt`
+  - `app/src/test/java/helium314/keyboard/VaultLockoutTest.kt`
+  - `BLUEPRINT.md`
+  - `receipts/RECEIPTS_008.md`
+- **What changed**:
+  1. Added `VaultLockoutStore.invalidateAuthorization()`, which always increments the cross-process generation under the existing file lock, without resetting failed attempts or extending/clearing an active lockout.
+  2. Exposed the operation through `VaultSessionManager.invalidateAutofillAuthorization()`.
+  3. Wired revocation after master/Security Vault pattern saves and clearing, separate-pattern mode changes, primary/backup unlock-method changes, biometric/device-PIN enablement changes, and global/Security Vault gatekeeper changes.
+  4. Made revocation a prerequisite for authentication-setting mutation. If the cross-process generation cannot be durably advanced, the setting/pattern change is blocked; subsequent generation reads also return the invalid sentinel and Autofill rejects the grant.
+  5. Added a regression test proving a biometric-setting change is blocked when the cross-process lock file cannot be acquired, and that the lockout state recovers after the simulated failure is removed.
+  5. Added regression tests covering pattern changes, authentication method and gatekeeper changes, and preservation of failed-attempt counters.
+- **Verification status**:
+  - Source files and exact branch were inspected before editing.
+  - Changes were committed sequentially to `fix/rhvoice-native-build`; branch read-back and GitHub Actions verification are pending.
+  - No emulator or physical-device test has been performed. No device QA is claimed.
+- **Deviation / follow-up**:
+  - No change to the 30-second authorization duration or its process-wide scope.
+  - Keep PR #1 draft and unmerged. After CI passes, perform the physical-device Autofill checklist: provider enablement, app/site matching, primary and backup authentication, immediate grant invalidation after authentication-setting changes, cancellation, lockout, expiry, process death, and actual username/password filling.
+
+
+### Receipt 008-20
+- **Timestamp**: 2026-12-10
+- **Requested**:
+  - Generalise the existing RHVoice English voice-package importer only. Keep the working app and English language support; do not add languages, bundle voice models, or introduce network downloads.
+- **Exact files touched**:
+  - app/src/main/java/helium314/keyboard/tts/TtsVoiceOption.kt
+  - app/src/main/java/helium314/keyboard/tts/TtsPaths.kt
+  - app/src/main/java/helium314/keyboard/tts/TtsPackageManager.kt
+  - app/src/main/java/helium314/keyboard/tts/TtsPrefsStore.kt
+  - app/src/main/java/helium314/keyboard/tts/VianboardTtsService.kt
+  - app/src/main/java/helium314/keyboard/tts/TtsSystemActivities.kt
+  - app/src/main/java/helium314/keyboard/settings/screens/TextToSpeechScreen.kt
+  - app/src/main/res/values/strings.xml
+  - app/src/test/java/helium314/keyboard/tts/TtsIntegrationTest.kt
+  - BLUEPRINT.md
+  - receipts/RECEIPTS_008.md
+- **What changed**:
+  1. Added a generic additional-English-voice package type while preserving the existing CLB and BDL package types and storage locations.
+  2. Package validation now accepts a bounded safe voice identifier from voice.info instead of an allowlist of only CLB/BDL. It still requires language=English, valid voice data at the supported 16 kHz or 24 kHz sample-rate layouts, and the existing archive safety limits.
+  3. Additional voices are stored independently below the existing RHVoice data/voices directory. Installed voice discovery scans and validates those individual package directories.
+  4. Voice options derive Android TTS identifiers, optional locale/country, and display labels from package metadata. When country is absent from voice.info, the option uses a language-only English locale rather than assuming US English. The service dynamically enumerates installed English voices and resolves requested/default voices by installed package identity. Android CHECK_TTS_DATA reports dynamic installed voices and retains legacy CLB/BDL unavailable entries.
+  5. Settings now exposes import, replace, remove, and default selection for additional English voice packages. The persisted default voice setting accepts a validated dynamic voice name while retaining legacy CLB/BDL canonicalization.
+  6. Package replacement retains staging, cross-process lock, backup/rollback, generation bump, and native engine unload. No network permission or download code was added.
+  7. Added integration tests for importing a synthetic SLT package, retaining CLB compatibility, dynamic selection/fallback/removal, an English voice with a non-US locale, and an upstream-style voice.info without country metadata.
+- **Verification status**:
+  - Changes are committed on fix/rhvoice-native-build, the head branch of existing draft PR #1; main is unchanged and PR #1 remains unmerged.
+  - GitHub Actions for the final documentation commit must complete successfully before claiming CI verification. No local Gradle build or device test was performed by the assistant.
+  - Synthetic package tests do not prove compatibility with a real upstream SLT/Alan/Ksp archive. The first real package import and actual synthesis must be tested on device.
+- **Boundaries / follow-up**:
+  - English only. No new voice model, no non-English language support, no model training, no network catalog/downloader, and no APK voice assets.
+  - Keep existing voice ZIP format and supported sample-rate validation; archives using another layout/rate remain rejected until separately verified.
+  - Preserve PR #1 as draft and unmerged. Device QA: import an actual compatible English voice ZIP, confirm it appears in Android TTS voice selection, synthesize a sample, replace/remove it, and verify CLB/BDL still work.
