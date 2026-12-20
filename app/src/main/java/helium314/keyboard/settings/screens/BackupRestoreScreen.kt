@@ -65,6 +65,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import helium314.keyboard.security.vault.data.SecurityVaultDao
+import helium314.keyboard.security.vault.data.VaultReadResult
 import helium314.keyboard.security.vault.engine.KdbxRepository
 import helium314.keyboard.settings.preferences.PreferenceCategory
 import java.text.SimpleDateFormat
@@ -96,6 +97,8 @@ fun BackupRestoreScreen(
 
     var showKdbxExportPasswordDialog by rememberSaveable { mutableStateOf(false) }
     var showKdbxImportPasswordDialog by rememberSaveable { mutableStateOf(false) }
+    var showKdbxReplaceConfirmation by rememberSaveable { mutableStateOf(false) }
+    var pendingKdbxReplacePreview by remember { mutableStateOf<KdbxRepository.ImportResult?>(null) }
     var pendingKdbxExportUri by rememberSaveable(stateSaver = NullableUriSaver) { mutableStateOf<Uri?>(null) }
     var pendingKdbxImportUri by rememberSaveable(stateSaver = NullableUriSaver) { mutableStateOf<Uri?>(null) }
     var pendingKdbxKeyFileUri by rememberSaveable(stateSaver = NullableUriSaver) { mutableStateOf<Uri?>(null) }
@@ -160,6 +163,8 @@ fun BackupRestoreScreen(
     val kdbxImportLauncher = filePicker { uri ->
         pendingKdbxImportUri = uri
         pendingKdbxKeyFileUri = null
+        pendingKdbxReplacePreview = null
+        showKdbxReplaceConfirmation = false
         kdbxMasterPasswordInput = ""
         kdbxDialogError = null
         showKdbxImportPasswordDialog = true
@@ -167,6 +172,62 @@ fun BackupRestoreScreen(
 
     val kdbxKeyFileLauncher = filePicker { uri ->
         pendingKdbxKeyFileUri = uri
+    }
+
+    fun performKdbxImport(allowReplaceExisting: Boolean) {
+        val importUri = pendingKdbxImportUri ?: return
+        val passwordChars = kdbxMasterPasswordInput.toCharArray()
+        val keyFileUri = pendingKdbxKeyFileUri
+        isKdbxProcessing = true
+        kdbxDialogError = null
+        ExecutorUtils.getBackgroundExecutor(ExecutorUtils.KEYBOARD).execute {
+            var result: KdbxRepository.ImportResult? = null
+            var failureMessage: String? = null
+            try {
+                result = KdbxRepository.importFromUri(
+                    ctx, importUri, passwordChars, keyFileUri, allowReplaceExisting
+                )
+            } catch (t: Throwable) {
+                LogCatcher.e("BackupRestoreScreen", "KDBX import failed: ${t.message}", t)
+                failureMessage = t.message ?: "Import failed"
+            } finally {
+                VaultCryptoManager.zeroize(passwordChars)
+            }
+            Handler(Looper.getMainLooper()).post {
+                isKdbxProcessing = false
+                val completed = result
+                when {
+                    completed == null -> {
+                        if (allowReplaceExisting) showKdbxImportPasswordDialog = true
+                        kdbxDialogError = failureMessage ?: "KDBX import failed"
+                    }
+                    completed.requiresConfirmation -> {
+                        pendingKdbxReplacePreview = completed
+                        showKdbxImportPasswordDialog = false
+                        showKdbxReplaceConfirmation = true
+                    }
+                    completed.success -> {
+                        Toast.makeText(
+                            ctx,
+                            "Security Vault imported: ${completed.groupCount} groups, " +
+                                "${completed.entryCount} entries, ${completed.attachmentCount} attachments",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        showKdbxImportPasswordDialog = false
+                        showKdbxReplaceConfirmation = false
+                        pendingKdbxReplacePreview = null
+                        pendingKdbxImportUri = null
+                        pendingKdbxKeyFileUri = null
+                        kdbxMasterPasswordInput = ""
+                        kdbxDialogError = null
+                    }
+                    else -> {
+                        if (allowReplaceExisting) showKdbxImportPasswordDialog = true
+                        kdbxDialogError = completed.errorMessage ?: "Could not import Security Vault"
+                    }
+                }
+            }
+        }
     }
 
     SearchSettingsScreen(
@@ -183,13 +244,13 @@ fun BackupRestoreScreen(
                 PreferenceCategory(title = "Keyboard Data Archive (.zip)")
                 Preference(
                     name = stringResource(R.string.button_backup),
-                    description = "Modular export of settings, custom layouts, dictionaries, and clipboard",
+                    description = "Modular export of settings, custom layouts, dictionaries, and clipboard. Security Vault credentials are excluded; export them separately as .kdbx.",
                     icon = R.drawable.ic_settings_advanced,
                     onClick = { showExportDialog = true }
                 )
                 Preference(
                     name = stringResource(R.string.button_restore),
-                    description = "Granular restore from backup archive (Privacy Vault encrypted via passphrase; Security Vault uses .kdbx)",
+                    description = "Granular restore from backup archive. Security Vault credentials are not in this archive; restore them separately from a KeePass (.kdbx) file.",
                     icon = R.drawable.ic_settings_advanced,
                     onClick = {
                         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -208,11 +269,19 @@ fun BackupRestoreScreen(
                 PreferenceCategory(title = "Security Vault (KeePass .kdbx)")
                 Preference(
                     name = "Export Security Vault (.kdbx)",
-                    description = "Export credentials into an industry-standard portable KeePass database (.kdbx)",
+                    description = "Security Vault is excluded from standard app backup archives. Export credentials separately to a portable KeePass (.kdbx) file.",
                     icon = R.drawable.ic_vpn_key,
                     onClick = {
                         val dao = SecurityVaultDao.getInstance(ctx)
-                        if (dao.getAllGroups().isEmpty()) {
+                        val groupResult = dao.getAllGroupsResult()
+                        val entryResult = dao.getAllEntriesResult()
+                        if (groupResult !is VaultReadResult.Success || entryResult !is VaultReadResult.Success) {
+                            Toast.makeText(
+                                ctx,
+                                "Security Vault storage could not be read. Export was stopped; your data was not treated as empty.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } else if (groupResult.value.isEmpty() && entryResult.value.isEmpty()) {
                             Toast.makeText(ctx, "Security Vault has no groups or entries to export", Toast.LENGTH_LONG).show()
                         } else {
                             val currentDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Calendar.getInstance().time)
@@ -226,7 +295,7 @@ fun BackupRestoreScreen(
                 )
                 Preference(
                     name = "Import Security Vault (.kdbx)",
-                    description = "Import an external KeePass database (.kdbx) with master password and seal in hardware",
+                    description = "Restore a separate KeePass (.kdbx) export; standard app backup archives do not contain Security Vault credentials.",
                     icon = R.drawable.ic_settings_security,
                     onClick = {
                         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -369,6 +438,49 @@ fun BackupRestoreScreen(
                 stringResource(R.string.backup_error, error!!.drop(1))
             else stringResource(R.string.restore_error, error!!.drop(1))
         ) { error = null }
+    }
+
+    if (showKdbxReplaceConfirmation && pendingKdbxReplacePreview != null) {
+        val preview = pendingKdbxReplacePreview!!
+        AlertDialog(
+            onDismissRequest = {
+                if (!isKdbxProcessing) {
+                    showKdbxReplaceConfirmation = false
+                    pendingKdbxReplacePreview = null
+                    showKdbxImportPasswordDialog = true
+                }
+            },
+            title = { Text("Replace existing Security Vault?") },
+            text = {
+                Text(
+                    "The selected KDBX contains ${preview.entryCount} entries in ${preview.groupCount} groups " +
+                        "and ${preview.attachmentCount} attachments. Your current local vault contains " +
+                        "${preview.existingEntryCount} entries, ${preview.existingGroupCount} groups, and " +
+                        "${preview.existingAttachmentCount} attachments. Continuing replaces the current groups, " +
+                        "entries, and attachments. A device-only recovery snapshot is saved first, but it does not " +
+                        "survive app data clearing or uninstall. Keep an external KDBX backup."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showKdbxReplaceConfirmation = false
+                        performKdbxImport(allowReplaceExisting = true)
+                    },
+                    enabled = !isKdbxProcessing
+                ) { Text("Replace local vault") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showKdbxReplaceConfirmation = false
+                        pendingKdbxReplacePreview = null
+                        showKdbxImportPasswordDialog = true
+                    },
+                    enabled = !isKdbxProcessing
+                ) { Text("Keep existing vault") }
+            }
+        )
     }
 
     if (showKdbxExportPasswordDialog && pendingKdbxExportUri != null) {
@@ -529,6 +641,8 @@ fun BackupRestoreScreen(
             onDismissRequest = {
                 if (!isKdbxProcessing) {
                     showKdbxImportPasswordDialog = false
+                    showKdbxReplaceConfirmation = false
+                    pendingKdbxReplacePreview = null
                     pendingKdbxImportUri = null
                     pendingKdbxKeyFileUri = null
                     kdbxMasterPasswordInput = ""
@@ -597,40 +711,7 @@ fun BackupRestoreScreen(
             },
             confirmButton = {
                 Button(
-                    onClick = {
-                        isKdbxProcessing = true
-                        val pwdChars = kdbxMasterPasswordInput.toCharArray()
-                        val keyFileUri = pendingKdbxKeyFileUri
-                        ExecutorUtils.getBackgroundExecutor(ExecutorUtils.KEYBOARD).execute {
-                            try {
-                                val result = KdbxRepository.importFromUri(ctx, importUri, pwdChars, keyFileUri)
-                                Handler(Looper.getMainLooper()).post {
-                                    isKdbxProcessing = false
-                                    if (result.success) {
-                                        showKdbxImportPasswordDialog = false
-                                        pendingKdbxImportUri = null
-                                        pendingKdbxKeyFileUri = null
-                                        kdbxMasterPasswordInput = ""
-                                        Toast.makeText(
-                                            ctx,
-                                            "Security Vault imported successfully: ${result.groupCount} groups, ${result.entryCount} entries",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    } else {
-                                        kdbxDialogError = result.errorMessage ?: "Failed to import KeePass file (invalid password or format)"
-                                    }
-                                }
-                            } catch (t: Throwable) {
-                                LogCatcher.e("BackupRestoreScreen", "KDBX import failed: ${t.message}", t)
-                                Handler(Looper.getMainLooper()).post {
-                                    isKdbxProcessing = false
-                                    kdbxDialogError = t.message ?: "Import failed"
-                                }
-                            } finally {
-                                VaultCryptoManager.zeroize(pwdChars)
-                            }
-                        }
-                    },
+                    onClick = { performKdbxImport(allowReplaceExisting = false) },
                     enabled = (kdbxMasterPasswordInput.isNotBlank() || pendingKdbxKeyFileUri != null) && !isKdbxProcessing
                 ) {
                     Text(if (isKdbxProcessing) "Importing..." else "Import .kdbx")
@@ -641,6 +722,8 @@ fun BackupRestoreScreen(
                     onClick = {
                         if (!isKdbxProcessing) {
                             showKdbxImportPasswordDialog = false
+                            showKdbxReplaceConfirmation = false
+                            pendingKdbxReplacePreview = null
                             pendingKdbxImportUri = null
                             pendingKdbxKeyFileUri = null
                             kdbxMasterPasswordInput = ""
