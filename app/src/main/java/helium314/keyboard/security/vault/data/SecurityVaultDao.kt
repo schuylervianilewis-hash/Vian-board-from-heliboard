@@ -393,25 +393,11 @@ class SecurityVaultDao private constructor(
     }
 
     fun getAllGroups(): List<VaultGroupEntity> = synchronized(this) {
-        val result = mutableListOf<VaultGroupEntity>()
-        try {
-            dbHelper.readableDatabase.query(
-                SecurityVaultDatabase.TABLE_GROUPS,
-                null,
-                null,
-                null,
-                null,
-                null,
-                "${SecurityVaultDatabase.COLUMN_GROUP_NAME} ASC"
-            ).use { cursor ->
-                while (cursor.moveToNext()) {
-                    result.add(parseGroup(cursor))
-                }
-            }
-        } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getAllGroups error: ${t.message}", t)
+        when (val result = getAllGroupsResult()) {
+            is VaultReadResult.Success -> result.value
+            is VaultReadResult.Failure ->
+                throw IllegalStateException("Unable to read Security Vault groups", result.cause)
         }
-        return result
     }
 
     fun getAllGroupsResult(): VaultReadResult<List<VaultGroupEntity>> = synchronized(this) {
@@ -464,19 +450,7 @@ class SecurityVaultDao private constructor(
         return result
     }
 
-    fun getGroupCount(): Int = synchronized(this) {
-        try {
-            dbHelper.readableDatabase.rawQuery(
-                "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_GROUPS}",
-                null
-            ).use { cursor ->
-                if (cursor.moveToFirst()) return cursor.getInt(0)
-            }
-        } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getGroupCount error: ${t.message}", t)
-        }
-        return 0
-    }
+    fun getGroupCount(): Int = getGroupCountOrThrow()
 
     /** Strict variant for destructive-operation guards; read failures must never look like zero. */
     fun getGroupCountOrThrow(): Int = synchronized(this) {
@@ -581,25 +555,11 @@ class SecurityVaultDao private constructor(
     }
 
     fun getAllEntries(): List<VaultEntryEntity> = synchronized(this) {
-        val result = mutableListOf<VaultEntryEntity>()
-        try {
-            dbHelper.readableDatabase.query(
-                SecurityVaultDatabase.TABLE_ENTRIES,
-                null,
-                null,
-                null,
-                null,
-                null,
-                "${SecurityVaultDatabase.COLUMN_ENTRY_TITLE} COLLATE NOCASE ASC"
-            ).use { cursor ->
-                while (cursor.moveToNext()) {
-                    result.add(parseEntry(cursor))
-                }
-            }
-        } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getAllEntries error: ${t.message}", t)
+        when (val result = getAllEntriesResult()) {
+            is VaultReadResult.Success -> result.value
+            is VaultReadResult.Failure ->
+                throw IllegalStateException("Unable to read Security Vault entries", result.cause)
         }
-        return result
     }
 
     fun getAllEntriesResult(): VaultReadResult<List<VaultEntryEntity>> = synchronized(this) {
@@ -696,19 +656,7 @@ class SecurityVaultDao private constructor(
         return result
     }
 
-    fun getEntryCount(): Int = synchronized(this) {
-        try {
-            dbHelper.readableDatabase.rawQuery(
-                "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_ENTRIES}",
-                null
-            ).use { cursor ->
-                if (cursor.moveToFirst()) return cursor.getInt(0)
-            }
-        } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getEntryCount error: ${t.message}", t)
-        }
-        return 0
-    }
+    fun getEntryCount(): Int = getEntryCountOrThrow()
 
     /** Returns app-only bookmarks keyed by the stable KDBX entry UUID. */
     /** Strict count used before import; never treat a query failure as an empty vault. */
@@ -723,20 +671,11 @@ class SecurityVaultDao private constructor(
     }
 
     fun getBookmarkedEntryUuids(): Set<String> = synchronized(this) {
-        val result = LinkedHashSet<String>()
-        try {
-            dbHelper.readableDatabase.query(
-                SecurityVaultDatabase.TABLE_BOOKMARKS,
-                arrayOf(SecurityVaultDatabase.COLUMN_BOOKMARK_ENTRY_UUID),
-                null, null, null, null,
-                SecurityVaultDatabase.COLUMN_BOOKMARK_CREATED_AT + " DESC"
-            ).use { cursor ->
-                while (cursor.moveToNext()) result.add(cursor.getString(0))
-            }
-        } catch (t: Throwable) {
-            LogCatcher.log('E', TAG, "getBookmarkedEntryUuids error: ${t.message}", t)
+        when (val result = getBookmarkedEntryUuidsResult()) {
+            is VaultReadResult.Success -> result.value
+            is VaultReadResult.Failure ->
+                throw IllegalStateException("Unable to read Security Vault favorites", result.cause)
         }
-        result
     }
 
     fun getBookmarkedEntryUuidsResult(): VaultReadResult<Set<String>> = synchronized(this) {
