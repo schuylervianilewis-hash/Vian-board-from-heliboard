@@ -67,6 +67,11 @@ class SecurityVaultDatabase private constructor(
         if (oldVersion < 3) {
             db.execSQL(CREATE_TABLE_BOOKMARKS)
         }
+        runCatching {
+            File(appContext.noBackupFilesDir, INITIALIZED_MARKER_NAME).writeText("initialized")
+        }.onFailure {
+            LogCatcher.log('W', TAG, "Could not update Security Vault initialization marker after upgrade: ${it.message}")
+        }
     }
 
     companion object {

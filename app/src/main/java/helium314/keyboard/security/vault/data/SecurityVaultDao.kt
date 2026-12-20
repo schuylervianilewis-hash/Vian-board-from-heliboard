@@ -324,6 +324,11 @@ class SecurityVaultDao private constructor(
                     chunk.toTypedArray()
                 )
             }
+            execSQL(
+                "DELETE FROM ${SecurityVaultDatabase.TABLE_BOOKMARKS} " +
+                    "WHERE ${SecurityVaultDatabase.COLUMN_BOOKMARK_ENTRY_UUID} NOT IN " +
+                    "(SELECT ${SecurityVaultDatabase.COLUMN_ENTRY_UUID} FROM ${SecurityVaultDatabase.TABLE_ENTRIES})"
+            )
         }
         deleteAttachmentFiles(attachmentUuidsToDelete)
         val success = deletedRows > 0
@@ -536,6 +541,11 @@ class SecurityVaultDao private constructor(
                 rows = delete(
                     SecurityVaultDatabase.TABLE_ENTRIES,
                     "${SecurityVaultDatabase.COLUMN_ENTRY_UUID} = ?",
+                    arrayOf(entryUuid)
+                )
+                delete(
+                    SecurityVaultDatabase.TABLE_BOOKMARKS,
+                    "${SecurityVaultDatabase.COLUMN_BOOKMARK_ENTRY_UUID} = ?",
                     arrayOf(entryUuid)
                 )
             }

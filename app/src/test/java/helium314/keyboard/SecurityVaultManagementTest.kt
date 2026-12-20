@@ -151,6 +151,8 @@ class SecurityVaultManagementTest {
         val keepEntry = VaultEntryEntity("e-keep", keepFolder.groupUuid, "Keep Secret")
         assertTrue(dao.insertOrUpdateEntry(nestedEntry))
         assertTrue(dao.insertOrUpdateEntry(keepEntry))
+        assertTrue(dao.setEntryBookmarked(nestedEntry.entryUuid, true))
+        assertTrue(dao.setEntryBookmarked(keepEntry.entryUuid, true))
 
         // > 128 KB triggers offloaded FILE:<uuid>.bin storage in vault_attachments/
         val largeEncryptedBlob = ByteArray(140 * 1024) { 0x42 }
@@ -175,6 +177,8 @@ class SecurityVaultManagementTest {
         assertNull(dao.getGroup(work.groupUuid))
         assertNull(dao.getGroup(nested.groupUuid))
         assertNull(dao.getEntry(nestedEntry.entryUuid))
+        assertFalse(nestedEntry.entryUuid in dao.getBookmarkedEntryUuids())
+        assertTrue(keepEntry.entryUuid in dao.getBookmarkedEntryUuids())
         assertFalse(offloadedFile.exists(), "Expected offloaded .bin file to be deleted recursively")
 
         // Unrelated items and canonical root must remain intact

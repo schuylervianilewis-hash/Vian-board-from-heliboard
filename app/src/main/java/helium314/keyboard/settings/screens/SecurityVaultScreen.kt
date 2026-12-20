@@ -407,10 +407,10 @@ fun SecurityVaultScreen(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = if (entries.isNotEmpty()) {
-                                                "${entries.size} entries across ${groups.size} folders"
-                                            } else {
-                                                "Local KeePassDX sandbox is empty"
+                                            text = when {
+                                                vaultReadError -> "Vault storage is unavailable — see recovery status above"
+                                                entries.isNotEmpty() -> "${entries.size} entries across ${groups.size} folders"
+                                                else -> "Local KeePassDX sandbox is empty"
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
