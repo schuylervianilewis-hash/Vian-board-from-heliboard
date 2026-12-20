@@ -872,7 +872,7 @@ class SecurityVaultDao private constructor(
                 val transactionGroups = rawQuery(
                     "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_GROUPS}", null
                 ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
-                if (!allowReplaceExisting && (transactionEntries > 0 || transactionGroups > 1)) {
+                if (!allowReplaceExisting && (transactionEntries > 0 || transactionGroups > 0)) {
                     throw IllegalStateException("Replacing a populated Security Vault requires explicit confirmation")
                 }
 
@@ -961,6 +961,13 @@ class SecurityVaultDao private constructor(
             if (!snapshotDir.mkdirs() && !snapshotDir.isDirectory) return false
 
             sourceDb.copyTo(File(snapshotDir, SecurityVaultDatabase.DATABASE_NAME), overwrite = true)
+            val sourceWal = File(sourceDb.absolutePath + "-wal")
+            if (sourceWal.isFile) {
+                sourceWal.copyTo(
+                    File(snapshotDir, SecurityVaultDatabase.DATABASE_NAME + "-wal"),
+                    overwrite = true
+                )
+            }
             val sourceAttachments = getAttachmentsDir()
             if (sourceAttachments.exists()) {
                 val copied = sourceAttachments.copyRecursively(
@@ -1004,6 +1011,13 @@ class SecurityVaultDao private constructor(
             File(currentDb.absolutePath + "-wal").delete()
             File(currentDb.absolutePath + "-shm").delete()
             snapshotDb.copyTo(currentDb, overwrite = true)
+            val snapshotWal = File(snapshotDb.absolutePath + "-wal")
+            if (snapshotWal.isFile) {
+                snapshotWal.copyTo(
+                    File(currentDb.absolutePath + "-wal"),
+                    overwrite = true
+                )
+            }
 
             val currentAttachments = getAttachmentsDir()
             currentAttachments.deleteRecursively()
