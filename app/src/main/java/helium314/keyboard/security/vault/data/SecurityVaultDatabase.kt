@@ -192,6 +192,9 @@ class SecurityVaultDatabase private constructor(
                     val missingPreviouslyInitializedDb = wasPreviouslyInitialized && !dbFile.exists()
                     if (missingPreviouslyInitializedDb && !recoveryMarker.exists()) {
                         runCatching { recoveryMarker.writeText("recovery-required") }
+                            .onFailure {
+                                LogCatcher.log('E', TAG, "Could not persist Security Vault recovery marker: ${it.message}", it)
+                            }
                     }
                     SecurityVaultDatabase(
                         context.applicationContext,

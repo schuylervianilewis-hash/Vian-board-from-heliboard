@@ -26,6 +26,13 @@ class AutofillAuthorizationManagerTest {
         AutofillAuthorizationManager.clear()
     }
 
+    @Test fun clearImmediatelyRevokesAnExistingGrant() {
+        AutofillAuthorizationManager.clear()
+        assertTrue(AutofillAuthorizationManager.grantAt(7L, 1_000L))
+        AutofillAuthorizationManager.clear()
+        assertFalse(AutofillAuthorizationManager.isAuthorizedAt(7L, 1_001L))
+    }
+
     @Test fun invalidLockoutStateCannotGrantAuthorization() {
         AutofillAuthorizationManager.clear()
         assertFalse(AutofillAuthorizationManager.grant(-1L))

@@ -954,6 +954,12 @@ class SecurityVaultDao private constructor(
     private fun recoverySnapshotDir(): File =
         File(context.noBackupFilesDir, "vault_import_recovery")
 
+    private fun recoverySnapshotTempDir(): File =
+        File(context.noBackupFilesDir, "vault_import_recovery_tmp")
+
+    private fun recoverySnapshotPreviousDir(): File =
+        File(context.noBackupFilesDir, "vault_import_recovery_previous")
+
     fun hasPreImportSnapshot(): Boolean {
         val dir = recoverySnapshotDir()
         return File(dir, SecurityVaultDatabase.DATABASE_NAME).isFile &&
@@ -972,27 +978,55 @@ class SecurityVaultDao private constructor(
             val sourceDb = File(context.noBackupFilesDir, SecurityVaultDatabase.DATABASE_NAME)
             if (!sourceDb.isFile) return false
 
-            val snapshotDir = recoverySnapshotDir()
-            if (snapshotDir.exists() && !snapshotDir.deleteRecursively()) return false
-            if (!snapshotDir.mkdirs() && !snapshotDir.isDirectory) return false
+            // Build and validate the new snapshot separately. The previous good snapshot is
+            // retained until the new DB, WAL and attachment copy are complete.
+            val tempDir = recoverySnapshotTempDir()
+            if (tempDir.exists() && !tempDir.deleteRecursively()) return false
+            if (!tempDir.mkdirs() && !tempDir.isDirectory) return false
 
-            sourceDb.copyTo(File(snapshotDir, SecurityVaultDatabase.DATABASE_NAME), overwrite = true)
+            sourceDb.copyTo(File(tempDir, SecurityVaultDatabase.DATABASE_NAME), overwrite = true)
             val sourceWal = File(sourceDb.absolutePath + "-wal")
             if (sourceWal.isFile) {
                 sourceWal.copyTo(
-                    File(snapshotDir, SecurityVaultDatabase.DATABASE_NAME + "-wal"),
+                    File(tempDir, SecurityVaultDatabase.DATABASE_NAME + "-wal"),
                     overwrite = true
                 )
             }
+
             val sourceAttachments = getAttachmentsDir()
-            if (sourceAttachments.exists()) {
-                val copied = sourceAttachments.copyRecursively(
-                    File(snapshotDir, "vault_attachments"),
+            if (sourceAttachments.exists() && !sourceAttachments.copyRecursively(
+                    File(tempDir, "vault_attachments"),
                     overwrite = true
                 )
-                if (!copied) return false
+            ) return false
+
+            File(tempDir, "snapshot_timestamp.txt").writeText(System.currentTimeMillis().toString())
+
+            val tempDb = File(tempDir, SecurityVaultDatabase.DATABASE_NAME)
+            val validationDb = android.database.sqlite.SQLiteDatabase.openDatabase(
+                tempDb.absolutePath,
+                null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+            )
+            val isValid = try {
+                validationDb.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                    cursor.moveToFirst() && cursor.getString(0) == "ok"
+                }
+            } finally {
+                validationDb.close()
             }
-            File(snapshotDir, "snapshot_timestamp.txt").writeText(System.currentTimeMillis().toString())
+            if (!isValid) return false
+
+            val finalDir = recoverySnapshotDir()
+            val previousDir = recoverySnapshotPreviousDir()
+            if (previousDir.exists() && !previousDir.deleteRecursively()) return false
+            val hadPreviousSnapshot = finalDir.exists()
+            if (hadPreviousSnapshot && !finalDir.renameTo(previousDir)) return false
+            if (!tempDir.renameTo(finalDir)) {
+                if (hadPreviousSnapshot) previousDir.renameTo(finalDir)
+                return false
+            }
+            previousDir.deleteRecursively()
             true
         } catch (t: Throwable) {
             LogCatcher.log('E', TAG, "Pre-import recovery snapshot failed: ${t.message}", t)
@@ -1008,10 +1042,19 @@ class SecurityVaultDao private constructor(
             if (!snapshotDb.isFile || !File(snapshotDir, "snapshot_timestamp.txt").isFile) return false
 
             // Validate the snapshot before touching the current database.
+            val stagedAttachments = File(context.noBackupFilesDir, "vault_attachments_restore_tmp")
+            if (stagedAttachments.exists() && !stagedAttachments.deleteRecursively()) return false
+            val snapshotAttachments = File(snapshotDir, "vault_attachments")
+            if (snapshotAttachments.exists() && !snapshotAttachments.copyRecursively(
+                    stagedAttachments,
+                    overwrite = true
+                )
+            ) return false
+
             val checkDb = android.database.sqlite.SQLiteDatabase.openDatabase(
                 snapshotDb.absolutePath,
                 null,
-                android.database.sqlite.SQLiteDatabase.OPEN_READONLY
+                android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
             )
             val isValid = try {
                 checkDb.rawQuery("PRAGMA integrity_check", null).use { cursor ->
@@ -1036,10 +1079,9 @@ class SecurityVaultDao private constructor(
             }
 
             val currentAttachments = getAttachmentsDir()
-            currentAttachments.deleteRecursively()
-            val snapshotAttachments = File(snapshotDir, "vault_attachments")
-            if (snapshotAttachments.exists()) {
-                snapshotAttachments.copyRecursively(currentAttachments, overwrite = true)
+            if (currentAttachments.exists() && !currentAttachments.deleteRecursively()) return false
+            if (stagedAttachments.exists() && !stagedAttachments.renameTo(currentAttachments)) {
+                if (!stagedAttachments.copyRecursively(currentAttachments, overwrite = true)) return false
             }
             dbHelper.markRecovered()
             notifyDataChanged()
@@ -1052,19 +1094,18 @@ class SecurityVaultDao private constructor(
 
     fun clearAll(): Boolean = synchronized(this) {
         try {
-            try {
-                getAttachmentsDir().deleteRecursively()
-            } catch (e: Exception) {
-                LogCatcher.log('W', TAG, "Failed to clear attachments directory: ${e.message}")
-            }
-
             dbHelper.writableDatabase.transaction {
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_ATTACHMENTS}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_ENTRIES}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_GROUPS}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_BOOKMARKS}")
             }
+            runCatching { getAttachmentsDir().deleteRecursively() }
+                .onFailure { LogCatcher.log('W', TAG, "Attachment cleanup failed: ${it.message}") }
             recoverySnapshotDir().deleteRecursively()
+            recoverySnapshotTempDir().deleteRecursively()
+            recoverySnapshotPreviousDir().deleteRecursively()
+            File(context.noBackupFilesDir, "vault_attachments_restore_tmp").deleteRecursively()
             dbHelper.markRecovered()
             LogCatcher.log('I', TAG, "Security Vault database completely cleared")
             notifyDataChanged()

@@ -285,15 +285,28 @@ class SecurityVaultManagementTest {
     @Test
     fun kdbxImportRequiresConfirmationAndCanRestorePreImportData() {
         val root = dao.ensureRootGroup()
-        val externalEntry = VaultEntryEntity("external-entry", root.groupUuid, "External entry")
+        val externalEntryUuid = java.util.UUID.randomUUID().toString()
+        val localOnlyUuid = java.util.UUID.randomUUID().toString()
+        val externalEntry = VaultEntryEntity(externalEntryUuid, root.groupUuid, "External entry")
         assertTrue(dao.insertOrUpdateEntry(externalEntry))
 
         val exportFile = File(context.cacheDir, "vault_import_confirmation.kdbx")
         val password = "import-confirmation-password".toCharArray()
         try {
             assertTrue(KdbxRepository.exportToUri(context, Uri.fromFile(exportFile), password))
-            val localOnly = VaultEntryEntity("local-only-entry", root.groupUuid, "Local only")
+            val localOnly = VaultEntryEntity(localOnlyUuid, root.groupUuid, "Local only")
             assertTrue(dao.insertOrUpdateEntry(localOnly))
+
+            val wrongPassword = "not-the-correct-password".toCharArray()
+            try {
+                val wrongPasswordResult = KdbxRepository.importFromUri(
+                    context, Uri.fromFile(exportFile), wrongPassword
+                )
+                assertFalse(wrongPasswordResult.success)
+                assertNotNull(dao.getEntry(localOnly.entryUuid))
+            } finally {
+                wrongPassword.fill('\\u0000')
+            }
 
             val preview = KdbxRepository.importFromUri(context, Uri.fromFile(exportFile), password)
             assertTrue(preview.requiresConfirmation)
@@ -310,17 +323,42 @@ class SecurityVaultManagementTest {
                 allowReplaceExisting = true
             )
             assertTrue(imported.success, imported.errorMessage ?: "Confirmed KDBX import failed")
-            assertNotNull(dao.getEntry(externalEntry.entryUuid))
-            assertNull(dao.getEntry(localOnly.entryUuid))
+            assertNotNull(dao.getEntry(externalEntryUuid))
+            assertNull(dao.getEntry(localOnlyUuid))
             assertTrue(dao.hasPreImportSnapshot())
 
             assertTrue(dao.restorePreImportSnapshot())
-            assertNotNull(dao.getEntry(localOnly.entryUuid))
-            assertNotNull(dao.getEntry(externalEntry.entryUuid))
+            assertNotNull(dao.getEntry(localOnlyUuid))
+            assertNotNull(dao.getEntry(externalEntryUuid))
         } finally {
             exportFile.delete()
             password.fill('\u0000')
         }
+    }
+
+    @Test
+    fun failedReplacementRollsBackAndPreservesExistingVaultRecords() {
+        val root = dao.ensureRootGroup()
+        val existingUuid = java.util.UUID.randomUUID().toString()
+        val existing = VaultEntryEntity(existingUuid, root.groupUuid, "Keep after rollback")
+        assertTrue(dao.insertOrUpdateEntry(existing))
+
+        val invalidEntry = VaultEntryEntity(
+            java.util.UUID.randomUUID().toString(),
+            "missing-parent-group",
+            "Invalid replacement"
+        )
+        assertFalse(
+            dao.replaceAllWith(
+                listOf(root),
+                listOf(invalidEntry),
+                emptyList(),
+                allowReplaceExisting = true
+            )
+        )
+        assertNotNull(dao.getEntry(existingUuid))
+        assertNull(dao.getEntry(invalidEntry.entryUuid))
+        assertTrue(dao.hasPreImportSnapshot())
     }
 
     @Test

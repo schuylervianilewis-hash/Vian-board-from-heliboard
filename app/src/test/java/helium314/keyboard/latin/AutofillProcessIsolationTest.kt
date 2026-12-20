@@ -6,6 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AutofillProcessIsolationTest {
+    @Test fun ttsAndVoiceWorkerProcessesSkipFullKeyboardStartup() {
+        assertTrue(App.isTtsWorkerProcessName("test.keyboard:tts", "test.keyboard"))
+        assertFalse(App.shouldInitializeKeyboardStack("test.keyboard:tts", "test.keyboard"))
+        assertTrue(App.isVoiceWorkerProcessName("test.keyboard:voice", "test.keyboard"))
+        assertFalse(App.shouldInitializeKeyboardStack("test.keyboard:voice", "test.keyboard"))
+    }
+
     @Test fun autofillProcessDoesNotInitializeKeyboardStack() {
         assertTrue(App.isAutofillWorkerProcessName("test.keyboard:autofill", "test.keyboard"))
         assertFalse(App.shouldInitializeKeyboardStack("test.keyboard:autofill", "test.keyboard"))
