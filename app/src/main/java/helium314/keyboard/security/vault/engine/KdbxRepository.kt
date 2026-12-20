@@ -375,7 +375,7 @@ object KdbxRepository {
                 ?: return false
 
             db.encode(outputStream)
-            LogCatcher.log('I', TAG, "KDBX export completed")")
+            LogCatcher.log('I', TAG, "KDBX export completed")
             return true
         } catch (t: Throwable) {
             LogCatcher.log('E', TAG, "KDBX export failed")

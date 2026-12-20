@@ -430,12 +430,12 @@ object VaultSessionManager {
 
     fun setSecurityTimeoutMs(context: Context, timeoutMs: Long) {
         context.prefs().edit { putLong(PREF_SECURITY_VAULT_TIMEOUT, timeoutMs) }
-        LogCatcher.log('I', TAG, "setSecurityTimeoutMs: Security timeout updated to ${timeoutMs / 60000}m")
+        LogCatcher.log('I', TAG, "Security timeout updated")
     }
 
     fun setPrivacyTimeoutMs(context: Context, timeoutMs: Long) {
         context.prefs().edit { putLong(PREF_PRIVACY_VAULT_TIMEOUT, timeoutMs) }
-        LogCatcher.log('I', TAG, "setPrivacyTimeoutMs: Privacy timeout updated to ${timeoutMs / 60000}m")
+        LogCatcher.log('I', TAG, "Privacy timeout updated")
     }
 
     // --- Session Management ---
@@ -460,7 +460,7 @@ object VaultSessionManager {
         val duration = getPrivacyTimeoutMs(context)
         privacySessionExpiryMs = SystemClock.elapsedRealtime() + duration
         LogCatcher.markComponentActive("VaultSessionManager", "Security", "Privacy Active")
-        LogCatcher.log('I', TAG, "startPrivacySession: ${duration / 60000}m session started")
+        LogCatcher.log('I', TAG, "Privacy session started")
     }
 
     @JvmOverloads
@@ -469,7 +469,7 @@ object VaultSessionManager {
         val duration = getSecurityTimeoutMs(context)
         securitySessionExpiryMs = SystemClock.elapsedRealtime() + duration
         LogCatcher.markComponentActive("VaultSessionManager", "Security", "Security Active")
-        LogCatcher.log('I', TAG, "startSecuritySession: ${duration / 60000}m session started")
+        LogCatcher.log('I', TAG, "Security session started")
     }
 
     @JvmOverloads
