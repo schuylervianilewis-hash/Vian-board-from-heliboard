@@ -815,7 +815,6 @@ class SecurityVaultDao private constructor(
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_ATTACHMENTS}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_ENTRIES}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_GROUPS}")
-                execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_BOOKMARKS}")
 
                 for (g in groups) {
                     val cv = ContentValues().apply {
@@ -883,6 +882,7 @@ class SecurityVaultDao private constructor(
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_ATTACHMENTS}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_ENTRIES}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_GROUPS}")
+                execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_BOOKMARKS}")
             }
             LogCatcher.log('I', TAG, "Security Vault database completely cleared")
             notifyDataChanged()
