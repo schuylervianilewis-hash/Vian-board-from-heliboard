@@ -146,6 +146,9 @@ fun SecurityVaultScreen(
     var isProcessing by remember { mutableStateOf(false) }
 
     var showSyncDiffSheet by rememberSaveable { mutableStateOf(false) }
+    var showReplaceConfirmation by rememberSaveable { mutableStateOf(false) }
+    var pendingReplacePreview by remember { mutableStateOf<KdbxRepository.ImportResult?>(null) }
+    var vaultReadError by remember { mutableStateOf(false) }
 
     // Session Rules Preferences
     var autofillPillsEnabled by remember {
@@ -167,6 +170,66 @@ fun SecurityVaultScreen(
     fun reloadData() {
         groups = dao.getAllGroups()
         entries = dao.getAllEntries()
+        vaultReadError = dao.isRecoveryRequired()
+    }
+
+    fun performImport(allowReplaceExisting: Boolean) {
+        val uri = pendingImportUri ?: return
+        val passwordChars = masterPasswordInput.toCharArray()
+        val activeKeyUri = pendingKeyFileUri
+        isProcessing = true
+        scope.launch(Dispatchers.IO) {
+            val result = try {
+                KdbxRepository.importFromUri(
+                    context, uri, passwordChars, activeKeyUri, allowReplaceExisting
+                )
+            } finally {
+                VaultCryptoManager.zeroize(passwordChars)
+            }
+            withContext(Dispatchers.Main) {
+                isProcessing = false
+                when {
+                    result.requiresConfirmation -> {
+                        pendingReplacePreview = result
+                        showPasswordDialog = false
+                        showReplaceConfirmation = true
+                    }
+                    result.success -> {
+                        val name = uri.lastPathSegment ?: "vault.kdbx"
+                        context.prefs().edit {
+                            putString(KdbxSyncManager.PREF_KDBX_URI, uri.toString())
+                            putString(KdbxSyncManager.PREF_KDBX_FILENAME, name)
+                            if (activeKeyUri != null) {
+                                putString(KdbxSyncManager.PREF_KEYFILE_URI, activeKeyUri.toString())
+                                putString(KdbxSyncManager.PREF_KEYFILE_FILENAME, activeKeyUri.lastPathSegment ?: "keyfile.key")
+                            }
+                            putLong(KdbxSyncManager.PREF_LAST_SYNC_TIME, System.currentTimeMillis())
+                        }
+                        kdbxUriString = uri.toString()
+                        kdbxFileName = name
+                        if (activeKeyUri != null) {
+                            keyFileUriString = activeKeyUri.toString()
+                            keyFileName = activeKeyUri.lastPathSegment ?: "keyfile.key"
+                        }
+                        lastSyncTime = System.currentTimeMillis()
+                        reloadData()
+                        showPasswordDialog = false
+                        showReplaceConfirmation = false
+                        pendingReplacePreview = null
+                        pendingImportUri = null
+                        masterPasswordInput = ""
+                        Toast.makeText(
+                            context,
+                            "Loaded ${result.entryCount} entries",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    else -> Toast.makeText(
+                        context, result.errorMessage ?: "Decryption failed", Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -616,6 +679,45 @@ fun SecurityVaultScreen(
         }
     }
 
+    if (showReplaceConfirmation && pendingReplacePreview != null) {
+        val preview = pendingReplacePreview!!
+        AlertDialog(
+            onDismissRequest = {
+                showReplaceConfirmation = false
+                showPasswordDialog = true
+            },
+            title = { Text("Replace existing Security Vault?") },
+            text = {
+                Text(
+                    "The selected KDBX contains ${preview.entryCount} entries in ${preview.groupCount} groups. " +
+                        "Your current local vault contains ${preview.existingEntryCount} entries in " +
+                        "${preview.existingGroupCount} groups. Continuing replaces the current groups, entries, " +
+                        "and attachments. Favorites for matching entry UUIDs are retained; unmatched favorites " +
+                        "are removed. Export a trusted KDBX backup before proceeding if you need to keep the current vault."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showReplaceConfirmation = false
+                        performImport(allowReplaceExisting = true)
+                    },
+                    enabled = !isProcessing
+                ) { Text("Replace local vault") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showReplaceConfirmation = false
+                        pendingReplacePreview = null
+                        showPasswordDialog = true
+                    },
+                    enabled = !isProcessing
+                ) { Text("Keep existing vault") }
+            }
+        )
+    }
+
     // --- Master Password Dialog with Optional Key File Binding ---
     if (showPasswordDialog && pendingImportUri != null) {
         AlertDialog(
@@ -690,48 +792,7 @@ fun SecurityVaultScreen(
             },
             confirmButton = {
                 Button(
-                    onClick = {
-                        val uri = pendingImportUri ?: return@Button
-                        val pwdChars = masterPasswordInput.toCharArray()
-                        val activeKeyUri = pendingKeyFileUri
-                        isProcessing = true
-                        scope.launch(Dispatchers.IO) {
-                            val result = try {
-                                KdbxRepository.importFromUri(context, uri, pwdChars, activeKeyUri)
-                            } finally {
-                                VaultCryptoManager.zeroize(pwdChars)
-                            }
-                            withContext(Dispatchers.Main) {
-                                isProcessing = false
-                                if (result.success) {
-                                    val name = uri.lastPathSegment ?: "vault.kdbx"
-                                    context.prefs().edit {
-                                        putString(KdbxSyncManager.PREF_KDBX_URI, uri.toString())
-                                        putString(KdbxSyncManager.PREF_KDBX_FILENAME, name)
-                                        if (activeKeyUri != null) {
-                                            putString(KdbxSyncManager.PREF_KEYFILE_URI, activeKeyUri.toString())
-                                            putString(KdbxSyncManager.PREF_KEYFILE_FILENAME, activeKeyUri.lastPathSegment ?: "keyfile.key")
-                                        }
-                                        putLong(KdbxSyncManager.PREF_LAST_SYNC_TIME, System.currentTimeMillis())
-                                    }
-                                    kdbxUriString = uri.toString()
-                                    kdbxFileName = name
-                                    if (activeKeyUri != null) {
-                                        keyFileUriString = activeKeyUri.toString()
-                                        keyFileName = activeKeyUri.lastPathSegment ?: "keyfile.key"
-                                    }
-                                    lastSyncTime = System.currentTimeMillis()
-                                    reloadData()
-                                    showPasswordDialog = false
-                                    pendingImportUri = null
-                                    masterPasswordInput = ""
-                                    Toast.makeText(context, "Loaded ${result.entryCount} entries", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(context, result.errorMessage ?: "Decryption failed", Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        }
-                    },
+                    onClick = { performImport(allowReplaceExisting = false) },
                     enabled = masterPasswordInput.isNotBlank() && !isProcessing
                 ) {
                     Text("Unlock & Import")

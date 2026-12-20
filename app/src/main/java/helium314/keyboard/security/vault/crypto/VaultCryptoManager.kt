@@ -52,9 +52,8 @@ object VaultCryptoManager {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         if (keyStore.containsAlias(KEY_ALIAS)) {
             val entry = keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry
-            if (entry != null) {
-                return entry.secretKey
-            }
+            return entry?.secretKey
+                ?: throw IllegalStateException("Existing Security Vault key is unavailable; refusing to replace it")
         }
 
         LogCatcher.log('I', TAG, "Generating new hardware-backed AES-256 key in AndroidKeyStore")
@@ -71,6 +70,18 @@ object VaultCryptoManager {
 
         keyGenerator.init(keyGenSpec)
         return keyGenerator.generateKey()
+    }
+
+    /** Retrieves the current vault key without ever generating a replacement. */
+    @Synchronized
+    fun getExistingKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        if (!keyStore.containsAlias(KEY_ALIAS)) {
+            throw IllegalStateException("Security Vault encryption key is missing")
+        }
+        val entry = keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry
+            ?: throw IllegalStateException("Security Vault encryption key is unavailable")
+        return entry.secretKey
     }
 
     /**
@@ -105,7 +116,9 @@ object VaultCryptoManager {
             throw IllegalArgumentException("Invalid encrypted payload size: ${encryptedBlob.size}")
         }
 
-        val key = getOrCreateKey()
+        // Decryption must only use the original key. Creating a new key here would make
+        // existing ciphertext permanently unreadable while making the vault look initialized.
+        val key = getExistingKey()
         val iv = ByteArray(GCM_IV_LENGTH_BYTES)
         val ciphertextLength = encryptedBlob.size - GCM_IV_LENGTH_BYTES
         val ciphertext = ByteArray(ciphertextLength)

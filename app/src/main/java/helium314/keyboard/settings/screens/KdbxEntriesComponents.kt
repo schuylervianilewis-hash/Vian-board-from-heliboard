@@ -357,7 +357,7 @@ internal fun VaultEntryItemCard(
                     }
                     if (isKeyMismatched) {
                         Text(
-                            text = "Key Mismatched • Re-import KDBX",
+                            text = "Vault key unavailable • Restore from trusted KDBX",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error
                         )
