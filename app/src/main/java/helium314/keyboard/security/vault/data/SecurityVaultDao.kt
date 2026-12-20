@@ -1073,7 +1073,6 @@ class SecurityVaultDao private constructor(
 
     fun clearAll(): Boolean = synchronized(this) {
         try {
-            recoverySnapshotDir().deleteRecursively()
             try {
                 getAttachmentsDir().deleteRecursively()
             } catch (e: Exception) {
@@ -1086,6 +1085,7 @@ class SecurityVaultDao private constructor(
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_GROUPS}")
                 execSQL("DELETE FROM ${SecurityVaultDatabase.TABLE_BOOKMARKS}")
             }
+            recoverySnapshotDir().deleteRecursively()
             dbHelper.markRecovered()
             LogCatcher.log('I', TAG, "Security Vault database completely cleared")
             notifyDataChanged()

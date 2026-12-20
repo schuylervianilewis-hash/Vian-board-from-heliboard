@@ -822,7 +822,8 @@ fun SecurityVaultScreen(
                         "Your current local vault contains ${preview.existingEntryCount} entries in " +
                         "${preview.existingGroupCount} groups. Continuing replaces the current groups, entries, " +
                         "and attachments. Favorites for matching entry UUIDs are retained; unmatched favorites " +
-                        "are removed. Export a trusted KDBX backup before proceeding if you need to keep the current vault."
+                        "are removed. A device-only recovery snapshot is saved before replacement, but it does not " +
+                        "survive app data clearing or uninstall and is not a substitute for an external KDBX backup."
                 )
             },
             confirmButton = {

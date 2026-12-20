@@ -402,7 +402,7 @@ fun KdbxEntriesScreen(
         },
         floatingActionButton = {
             AnimatedVisibility(
-                visible = !isSelectionMode,
+                visible = !isSelectionMode && !vaultReadError,
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {

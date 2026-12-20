@@ -12,6 +12,8 @@ import app.keemobile.kotpass.database.KeePassDatabase
 import app.keemobile.kotpass.database.decode
 import helium314.keyboard.latin.R
 import helium314.keyboard.security.vault.data.SecurityVaultDao
+import helium314.keyboard.security.vault.data.SecurityVaultDatabase
+import helium314.keyboard.security.vault.data.VaultReadResult
 import helium314.keyboard.security.vault.data.VaultAttachmentEntity
 import helium314.keyboard.security.vault.data.VaultEntryEntity
 import helium314.keyboard.security.vault.data.VaultGroupEntity
@@ -237,6 +239,23 @@ class SecurityVaultManagementTest {
         assertEquals(setOf("bookmark-1"), dao.getBookmarkedEntryUuids())
         assertEquals("First imported", dao.getEntry("bookmark-1")?.title)
         assertNotNull(dao.getEntry("bookmark-3"))
+    }
+
+    @Test
+    fun missingPreviouslyInitializedDatabaseIsNotReportedAsEmpty() {
+        dao.ensureRootGroup()
+        assertFalse(dao.isRecoveryRequired())
+
+        SecurityVaultDao.resetInstance()
+        val databaseFile = File(context.noBackupFilesDir, SecurityVaultDatabase.DATABASE_NAME)
+        databaseFile.delete()
+        File(databaseFile.absolutePath + "-wal").delete()
+        File(databaseFile.absolutePath + "-shm").delete()
+
+        dao = SecurityVaultDao.getInstance(context)
+        assertTrue(dao.isRecoveryRequired())
+        assertTrue(dao.getAllGroupsResult() is VaultReadResult.Failure)
+        assertTrue(dao.getAllEntriesResult() is VaultReadResult.Failure)
     }
 
     @Test
