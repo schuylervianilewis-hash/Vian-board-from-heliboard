@@ -72,9 +72,7 @@ class SecurityVaultDao private constructor(
                 success = if (updatedRows > 0) {
                     true
                 } else {
-                    if (insert(SecurityVaultDatabase.TABLE_GROUPS, null, cv) == -1L) {
-                        throw IllegalStateException("Vault group replacement insert failed")
-                    } != -1L
+                    insert(SecurityVaultDatabase.TABLE_GROUPS, null, cv) != -1L
                 }
             }
             if (success) notifyDataChanged()
@@ -493,9 +491,7 @@ class SecurityVaultDao private constructor(
                 success = if (updatedRows > 0) {
                     true
                 } else {
-                    if (insert(SecurityVaultDatabase.TABLE_ENTRIES, null, cv) == -1L) {
-                        throw IllegalStateException("Vault entry replacement insert failed")
-                    } != -1L
+                    insert(SecurityVaultDatabase.TABLE_ENTRIES, null, cv) != -1L
                 }
             }
             if (success) notifyDataChanged()
@@ -914,7 +910,9 @@ class SecurityVaultDao private constructor(
                         put(SecurityVaultDatabase.COLUMN_GROUP_NAME, g.name)
                         put(SecurityVaultDatabase.COLUMN_GROUP_ICON_ID, g.iconId)
                     }
-                    insert(SecurityVaultDatabase.TABLE_GROUPS, null, cv)
+                    if (insert(SecurityVaultDatabase.TABLE_GROUPS, null, cv) == -1L) {
+                        throw IllegalStateException("Vault group replacement insert failed")
+                    }
                 }
 
                 for (e in entries) {
@@ -930,7 +928,9 @@ class SecurityVaultDao private constructor(
                         put(SecurityVaultDatabase.COLUMN_ENTRY_CUSTOM_FIELDS, e.customFieldsJson)
                         put(SecurityVaultDatabase.COLUMN_ENTRY_UPDATED_AT, e.updatedAt)
                     }
-                    insert(SecurityVaultDatabase.TABLE_ENTRIES, null, cv)
+                    if (insert(SecurityVaultDatabase.TABLE_ENTRIES, null, cv) == -1L) {
+                        throw IllegalStateException("Vault entry replacement insert failed")
+                    }
                 }
 
                 for (a in attachments) {
