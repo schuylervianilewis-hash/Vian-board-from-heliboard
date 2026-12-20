@@ -855,7 +855,7 @@ class SecurityVaultDao private constructor(
             val existingGroups = preflightDb.rawQuery(
                 "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_GROUPS}", null
             ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
-            val hasExistingContent = existingEntries > 0 || existingGroups > 1
+            val hasExistingContent = existingEntries > 0 || existingGroups > 0
             if (!allowReplaceExisting && hasExistingContent) {
                 throw IllegalStateException("Replacing a populated Security Vault requires explicit confirmation")
             }

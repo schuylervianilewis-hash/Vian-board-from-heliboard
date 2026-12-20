@@ -125,7 +125,7 @@ object KdbxRepository {
             val dao = SecurityVaultDao.getInstance(context)
             val existingEntryCount = dao.getEntryCountOrThrow()
             val existingGroupCount = dao.getGroupCountOrThrow()
-            if (!allowReplaceExisting && (existingEntryCount > 0 || existingGroupCount > 1)) {
+            if (!allowReplaceExisting && (existingEntryCount > 0 || existingGroupCount > 0)) {
                 return ImportResult(
                     success = false,
                     groupCount = previewCounts.first,
