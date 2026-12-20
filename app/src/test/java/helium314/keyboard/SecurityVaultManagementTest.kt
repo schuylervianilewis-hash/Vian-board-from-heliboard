@@ -291,7 +291,9 @@ class SecurityVaultManagementTest {
             val preview = KdbxRepository.importFromUri(context, Uri.fromFile(exportFile), password)
             assertTrue(preview.requiresConfirmation)
             assertEquals(1, preview.entryCount)
+            assertEquals(0, preview.attachmentCount)
             assertEquals(2, preview.existingEntryCount)
+            assertEquals(0, preview.existingAttachmentCount)
             assertNotNull(dao.getEntry(localOnly.entryUuid))
 
             val imported = KdbxRepository.importFromUri(

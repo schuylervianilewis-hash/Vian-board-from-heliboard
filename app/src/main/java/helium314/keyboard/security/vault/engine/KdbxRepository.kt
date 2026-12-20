@@ -66,8 +66,10 @@ object KdbxRepository {
         val entryCount: Int = 0,
         val errorMessage: String? = null,
         val requiresConfirmation: Boolean = false,
+        val attachmentCount: Int = 0,
         val existingEntryCount: Int = 0,
-        val existingGroupCount: Int = 0
+        val existingGroupCount: Int = 0,
+        val existingAttachmentCount: Int = 0
     )
 
     /**
@@ -121,18 +123,21 @@ object KdbxRepository {
             val dbBinaries = db.binaries
 
             val rootGroup = db.content.group
-            val previewCounts = countGroupTree(rootGroup)
+            val previewCounts = countGroupTree(rootGroup, dbBinaries)
             val dao = SecurityVaultDao.getInstance(context)
             val existingEntryCount = dao.getEntryCountOrThrow()
             val existingGroupCount = dao.getGroupCountOrThrow()
-            if (!allowReplaceExisting && (existingEntryCount > 0 || existingGroupCount > 0)) {
+            val existingAttachmentCount = dao.getAttachmentCountOrThrow()
+            if (!allowReplaceExisting && (existingEntryCount > 0 || existingGroupCount > 0 || existingAttachmentCount > 0)) {
                 return ImportResult(
                     success = false,
                     groupCount = previewCounts.first,
                     entryCount = previewCounts.second,
                     requiresConfirmation = true,
+                    attachmentCount = previewCounts.third,
                     existingEntryCount = existingEntryCount,
-                    existingGroupCount = existingGroupCount
+                    existingGroupCount = existingGroupCount,
+                    existingAttachmentCount = existingAttachmentCount
                 )
             }
 
@@ -151,7 +156,8 @@ object KdbxRepository {
                 return ImportResult(
                     success = true,
                     groupCount = groups.size,
-                    entryCount = entries.size
+                    entryCount = entries.size,
+                    attachmentCount = attachments.size
                 )
             } else {
                 return ImportResult(false, errorMessage = "Failed to commit database to local sandbox")
@@ -169,15 +175,22 @@ object KdbxRepository {
         }
     }
 
-    private fun countGroupTree(group: Group): Pair<Int, Int> {
+    private fun countGroupTree(
+        group: Group,
+        dbBinaries: Map<ByteString, BinaryData>
+    ): Triple<Int, Int, Int> {
         var groupCount = 1
         var entryCount = group.entries.size
+        var attachmentCount = group.entries.sumOf { entry ->
+            entry.binaries.count { binaryReference -> dbBinaries.containsKey(binaryReference.hash) }
+        }
         for (child in group.groups) {
-            val childCounts = countGroupTree(child)
+            val childCounts = countGroupTree(child, dbBinaries)
             groupCount += childCounts.first
             entryCount += childCounts.second
+            attachmentCount += childCounts.third
         }
-        return groupCount to entryCount
+        return Triple(groupCount, entryCount, attachmentCount)
     }
 
     private fun traverseGroup(

@@ -818,9 +818,10 @@ fun SecurityVaultScreen(
             title = { Text("Replace existing Security Vault?") },
             text = {
                 Text(
-                    "The selected KDBX contains ${preview.entryCount} entries in ${preview.groupCount} groups. " +
-                        "Your current local vault contains ${preview.existingEntryCount} entries in " +
-                        "${preview.existingGroupCount} groups. Continuing replaces the current groups, entries, " +
+                    "The selected KDBX contains ${preview.entryCount} entries in ${preview.groupCount} groups and " +
+                        "${preview.attachmentCount} attachments. Your current local vault contains " +
+                        "${preview.existingEntryCount} entries, ${preview.existingGroupCount} groups, and " +
+                        "${preview.existingAttachmentCount} attachments. Continuing replaces the current groups, entries, " +
                         "and attachments. Favorites for matching entry UUIDs are retained; unmatched favorites " +
                         "are removed. A device-only recovery snapshot is saved before replacement, but it does not " +
                         "survive app data clearing or uninstall and is not a substitute for an external KDBX backup."

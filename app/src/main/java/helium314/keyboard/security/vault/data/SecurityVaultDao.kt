@@ -670,6 +670,16 @@ class SecurityVaultDao private constructor(
         }
     }
 
+    fun getAttachmentCountOrThrow(): Int = synchronized(this) {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM ${SecurityVaultDatabase.TABLE_ATTACHMENTS}",
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) throw IllegalStateException("Vault attachment count unavailable")
+            cursor.getInt(0)
+        }
+    }
+
     fun getBookmarkedEntryUuids(): Set<String> = synchronized(this) {
         when (val result = getBookmarkedEntryUuidsResult()) {
             is VaultReadResult.Success -> result.value
